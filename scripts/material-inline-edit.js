@@ -20,20 +20,23 @@ export async function updateMaterialBase(item, key, value) {
   if (key !== 'price') config.manual[key] = null;
   await item.update({ [`flags.${MODULE}.material`]: config });
 }
-function bind(input, item, key, editable, display = null) {
+function bind(input, item, key, editable, display = null, stack = false) {
   if (input.dataset.pf1ruBase) return;
-  input.dataset.pf1ruBase = key; input.removeAttribute('name'); input.readOnly = !editable;
+  const scale = () => stack && ['price', 'weight'].includes(key) ? Math.max(0, Number(item.system.quantity ?? 1) || 0) : 1;
+  const rounded = value => Number(Number(value).toPrecision(15));
+  input.dataset.pf1ruBase = key; input.removeAttribute('name'); input.readOnly = !editable || scale() === 0;
   // Number inputs sanitize a leading '+' before our change handler can read it.
   input.type = 'text'; input.inputMode = 'decimal'; input.removeAttribute('min'); input.removeAttribute('step');
   const restore = () => {
-    input.value = display?.() ?? get(item, fields[key][1]);
+    input.value = display?.() ?? rounded(Number(get(item, fields[key][1])) * scale());
   };
   input.removeAttribute('title'); input.removeAttribute('data-tooltip'); restore();
-  input.addEventListener('focus', () => { if (editable) { input.value = baseValue(item, key); input.select(); } });
+  input.addEventListener('focus', () => { if (editable && scale() > 0) { input.value = rounded(baseValue(item, key) * scale()); input.select(); } });
   input.addEventListener('change', async event => {
-    event.stopImmediatePropagation(); if (!editable) return;
+    event.stopImmediatePropagation(); if (!editable || scale() === 0) return;
     try {
-      const value = parseBaseInput(input.value, baseValue(item, key));
+      // The sheet edits stack totals; PF1 and material calculations store unit values.
+      const value = rounded(parseBaseInput(input.value, rounded(baseValue(item, key) * scale())) / scale());
       await updateMaterialBase(item, key, value);
     } catch (error) { ui.notifications.warn(error.message); }
     restore();
@@ -48,7 +51,7 @@ Hooks.on('renderItemSheet', (app, html) => {
   const item = app.item ?? app.object, root = html[0] ?? html;
   if (game.system.id !== 'pf1' || !item?._source?.system) return;
   for (const [key, [, path]] of Object.entries(fields)) {
-    for (const input of root.querySelectorAll(`input[name="${path}"], [data-attr-name="${path}"] input`)) bind(input, item, key, Boolean(app.isEditable));
+    for (const input of root.querySelectorAll(`input[name="${path}"], [data-attr-name="${path}"] input`)) bind(input, item, key, Boolean(app.isEditable), null, true);
   }
 });
 const observers = new WeakMap();

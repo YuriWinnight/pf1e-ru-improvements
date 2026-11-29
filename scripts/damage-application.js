@@ -23,7 +23,7 @@ Hooks.on("init", () => {
     onChange: () => globalThis.ui?.chat?.render(true)
   });
 });
-const modes = { none: "Без урона", full: "Полный урон", half: "Половина исходного урона", criticalHalf: "Половина критического урона", critical: "Критический урон", manual: "Итоговый урон вручную", undo: "Урон отменён" };
+const modes = { none: "Без урона", full: "Полный урон", half: "Половина исходного урона", oneAndHalf: "Урон ×1,5", criticalOneAndHalf: "Критический урон ×1,5", criticalHalf: "Половина критического урона", critical: "Критический урон", manual: "Итоговый урон вручную", undo: "Урон отменён" };
 const gm = () => game.users.activeGM ?? game.users.find(u => u.active && u.isGM);
 const canProcess = user => gm() ? gm().id === game.user.id : user?.id === game.user.id;
 const authorized = (user, source) => Boolean(user && source && (user.isGM || (!source.blind && (!source.whisper?.length || source.whisper.includes(user.id) || source.user?.id === user.id))));
@@ -34,9 +34,9 @@ export function messageAudience(source, key) {
   if (original) source = game.messages.get(original) ?? source;
   return { whisper: [...(source?.whisper ?? [])], blind: Boolean(source?.blind) };
 }
-async function ownsTargets(user, source, receipt = null, row = null) {
+async function ownsTargets(user, source, receipt = null, row = null, targets = []) {
   if (user?.isGM) return true;
-  const uuids = receipt ? [flag(receipt, 'damageReceipt')?.rows?.[row]?.uuid] : flag(source, 'damageSnapshot')?.targets ?? [];
+  const uuids = receipt ? [flag(receipt, 'damageReceipt')?.rows?.[row]?.uuid] : targets;
   for (const uuid of uuids) if (uuid && owns(user, (await fromUuid(uuid))?.actor)) return true;
   return false;
 }
@@ -122,11 +122,12 @@ export function resultFor(attack, traits, mode, amount) {
   }
   if (mode === "none") return { original: 0, lethal: 0, nonlethal: 0, details: ["Урон обнулён по результату испытания или решению мастера."] };
   if (mode === "undo") return { original: 0, lethal: 0, nonlethal: 0, details: [] };
-  const critical = ["critical", "criticalHalf"].includes(mode);
+  const critical = ["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode);
   if (critical && !attack.critDamage.length) throw new Error("В этой атаке нет броска критического урона.");
   const rolls = critical ? [...attack.damage, ...attack.critDamage] : attack.damage;
+  const multiplier = ["oneAndHalf", "criticalOneAndHalf"].includes(mode) ? 1.5 : 1;
   try {
-    return calculateDamage({ components: componentsFromRolls(rolls, attack.nonlethal), source: attack, traits, half: ["half", "criticalHalf"].includes(mode) });
+    return calculateDamage({ components: componentsFromRolls(rolls, attack.nonlethal), source: attack, traits, half: ["half", "criticalHalf"].includes(mode), multiplier });
   } catch (error) {
     const totals = rolls.map(r => Number(r.total));
     if (totals.some(n => !Number.isFinite(n))) throw error;
@@ -135,7 +136,7 @@ export function resultFor(attack, traits, mode, amount) {
       catch { return { amount: totals[i], types: ["untyped"], nonlethal: attack.nonlethal }; }
     });
     const result = calculateDamage({ components: components.map(p => ({ ...p, types: ["untyped"] })), source: attack,
-      traits: traits.nonlethalImmune ? { di: { value: ["nonlethal"] } } : {}, half: ["half", "criticalHalf"].includes(mode) });
+      traits: traits.nonlethalImmune ? { di: { value: ["nonlethal"] } } : {}, half: ["half", "criticalHalf"].includes(mode), multiplier });
     result.details.unshift("Урон или защита не распознаны: применён обычный результат броска без автоматических поправок защит.");
     return result;
   }
@@ -170,13 +171,18 @@ function manualDialog(callback) {
 }
 export async function requestDamage(source, index, mode, amount, receipt = null, row = null) {
   if (!source || !authorized(game.user, receipt ?? source)) return;
-  if (!await ownsTargets(game.user, source, receipt, row)) return;
+  // Freeze the recipient selection at click time, before any asynchronous work.
+  // Old attack targets remain available for SR/template automation only.
+  const targets = receipt ? [] : [...new Set((globalThis.canvas?.tokens?.controlled ?? [])
+    .map(token => token.document?.uuid).filter(uuid => typeof uuid === 'string'))];
+  if (!receipt && !targets.length) { ui.notifications.warn('Выделите на карте токен, которому нужно применить урон.'); return; }
+  if (!await ownsTargets(game.user, source, receipt, row, targets)) return;
   const key = `${source.id}:${index}:${receipt?.id ?? ""}:${row ?? ""}`;
   if (pendingClicks.has(key)) return;
   pendingClicks.add(key);
   try {
     const id = foundry.utils.randomID();
-    const command = { source: source.id, index, mode, amount: amount ?? null, receipt: receipt?.id ?? null, row,
+    const command = { source: source.id, index, mode, amount: amount ?? null, receipt: receipt?.id ?? null, row, targets,
       revision: receipt ? flag(receipt, "damageReceipt").revision : null };
     if (gm()) await game.user.setFlag(MODULE, `damageRequests.${id}`, command);
     else await queueDamageRequest({ id, user: game.user, getFlag: (m, k) => k === 'damageRequest' ? command : undefined,
@@ -195,8 +201,10 @@ export async function processRequest(request) {
   try {
     if (!authorized(user, command.receipt ? game.messages.get(command.receipt) : source) || !snapshot || !Object.hasOwn(modes, command.mode)) throw new Error("Нет доступа к этой атаке.");
     if (!Number.isInteger(command.index) || !snapshot.attacks[command.index]) throw new Error("Атака не найдена.");
-    if (!await ownsTargets(user, source, command.receipt ? game.messages.get(command.receipt) : null, command.row)) { await request.delete(); return; }
     const templateWorkflow = flag(source, "templateWorkflow"), templatePlan = flag(source, "templateDamagePlan");
+    const targets = templateWorkflow ? snapshot.targets : command.targets;
+    if (!command.receipt && (!Array.isArray(targets) || targets.some(uuid => typeof uuid !== 'string'))) throw new Error('Получатели урона не указаны. Выделите токен и нажмите кнопку урона снова.');
+    if (!await ownsTargets(user, source, command.receipt ? game.messages.get(command.receipt) : null, command.row, targets ?? [])) { await request.delete(); return; }
     if (templateWorkflow && (!source.user?.isGM || (!command.receipt && templateWorkflow.status !== "applying"))) throw new Error("Список целей ещё не подтверждён или уже обработан.");
     const attack = snapshot.attacks[command.index];
     if (attack.healing) throw new Error("Эта карточка содержит лечение, а не урон.");
@@ -216,10 +224,10 @@ export async function processRequest(request) {
       // the previous revision obsolete for this target.
       if (!game.user.isGM && receipt.user?.id !== game.user.id) { record.replacesReceipt = receipt.id; receipt = null; }
     } else {
-      if (!snapshot.targets.length) throw new Error("При атаке не было отмеченных целей. Выбранные токены не используются. Отметьте цели и сделайте новый бросок.");
+      if (!targets.length) throw new Error('Выделите на карте токен, которому нужно применить урон.');
       record = { source: source.id, index: command.index, applicationId: request.id, revision: 0, mode: command.mode, hasCritical: attack.critDamage.length > 0, rows: [] };
       const seen = new Set();
-      for (const uuid of snapshot.targets) {
+      for (const uuid of targets) {
         const token = await fromUuid(uuid), actor = token?.actor;
         if (!owns(user, actor)) continue;
         if (!actor) { record.rows.push({ uuid, name: "Удалённая цель", error: "Токен или актёр больше не существует." }); continue; }
@@ -270,7 +278,7 @@ export async function processRequest(request) {
         await actor.update({ ...healthUpdate(after), [`flags.${MODULE}.lastDamageReceipt`]: { id: record.applicationId ?? receipt?.id ?? request.id, revision: record.revision + 1 } });
         row.after = after; row.result = result; row.error = null; row.mode = mode; row.pending = false;
         row.appliedRevision = record.revision + 1;
-        if (["critical", "criticalHalf"].includes(mode)) row.basis = "critical";
+        if (["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode)) row.basis = "critical";
       } catch (error) { row.error = error.message; }
       record.inProgress = null;
       if (receipt) await receipt.setFlag(MODULE, "damageReceipt", record);
@@ -363,12 +371,30 @@ Hooks.on("renderChatMessage", async (message, html) => {
     }
     return;
   }
-  if (!snapshot) return;
   for (const container of root.querySelectorAll(".chat-attack[data-index]")) {
-    const index = Number(container.dataset.index), attack = snapshot.attacks[index];
+    // Native buttons also cover healing and older cards without our snapshot.
+    for (const heading of container.querySelectorAll('th')) {
+      const buttons = [...heading.querySelectorAll('[data-action="applyDamage"]')];
+      if (!buttons.length || heading.querySelector('[data-pf1ru-multiplier]')) continue;
+      const total = Number(buttons[0].dataset.value);
+      if (!Number.isFinite(total)) continue;
+      const button = buttons[0].cloneNode(true);
+      button.dataset.value = String(Math.trunc(total * 1.5));
+      button.dataset.pf1ruMultiplier = '1.5';
+      button.dataset.tooltip = total < 0 ? 'Применить лечение ×1,5' : 'Применить урон ×1,5';
+      button.title = button.dataset.tooltip;
+      button.setAttribute('aria-label', button.dataset.tooltip);
+      button.classList.add('pf1ru-damage-one-and-half');
+      button.innerHTML = '<i class="fas fa-hammer"></i><i class="absolute">1,5</i>';
+      heading.classList.add('pf1ru-damage-actions');
+      buttons.at(-1).after(button);
+    }
+    const index = Number(container.dataset.index), attack = snapshot?.attacks[index];
     if (!attack || attack.healing || !attack.damage.length) continue;
     for (const button of container.querySelectorAll('[data-action="applyDamage"]')) button.hidden = false;
-    // Capture before the PF1 jQuery delegate: never apply this same click to selected tokens.
+    if (container.dataset.pf1ruDamageBound) continue;
+    container.dataset.pf1ruDamageBound = 'true';
+    // Capture before PF1's delegate so the same click cannot apply damage twice.
     container.addEventListener("click", event => {
       const button = event.target.closest('[data-action="applyDamage"]');
       if (!button || !container.contains(button)) return;
@@ -376,7 +402,8 @@ Hooks.on("renderChatMessage", async (message, html) => {
       if (!authorized(game.user, message)) return;
       const th = button.closest("th"), critical = th?.parentElement.classList.contains("damage") && th.cellIndex > 0;
       const half = button.querySelector("i.absolute")?.textContent.trim() === "½";
-      requestDamage(message, index, critical ? (half ? "criticalHalf" : "critical") : half ? "half" : "full");
+      const oneAndHalf = button.dataset.pf1ruMultiplier === '1.5';
+      requestDamage(message, index, critical ? (oneAndHalf ? 'criticalOneAndHalf' : half ? "criticalHalf" : "critical") : oneAndHalf ? 'oneAndHalf' : half ? "half" : "full");
     }, true);
   }
 });

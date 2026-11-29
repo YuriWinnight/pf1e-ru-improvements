@@ -82,3 +82,25 @@
 .pf1ru-template-height .pf1ru-height-inputs input { width: 0; min-width: 0; flex: 1; }
 .pf1ru-template-height .pf1ru-height-range[hidden] { display: none; }
 .pf1ru-template-height select { min-width: 0; width: 100%; }
+
+/* Keep the extra action inside the scrolling message's coordinate system. */
+.chat-attack th.pf1ru-damage-actions { position: relative; }
+.message .chat-attack th.pf1ru-damage-actions a[data-action="applyDamage"] { opacity: 1; }
+
+/* Give the message list the free space above the input and Dice Tray. */
+#sidebar:not(.collapsed) > #chat.chat-sidebar.active {
+  flex: 1 1 0;
+  min-height: 0;
+}
+#sidebar > #chat.chat-sidebar.active > #chat-log {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+#sidebar > #chat.chat-sidebar.active > .dice-tray { flex: 0 0 auto; }
+
+.pf1 a.inline-action.pf1ru-damage-one-and-half {
+  position: absolute;
+  margin-left: 4px;
+  min-width: 22px;
+}

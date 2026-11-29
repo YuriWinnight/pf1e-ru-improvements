@@ -117,7 +117,7 @@ export function describeDR(entry) {
   }).join(" или ");
   return `СУ ${entry.amount}/${condition}`;
 }
-export function calculateDamage({ components, source = {}, traits = {}, half = false }) {
+export function calculateDamage({ components, source = {}, traits = {}, half = false, multiplier = 1 }) {
   const dr = resistanceEntries(traits.dr), resistance = resistanceEntries(traits.eres, "energy");
   const immune = traitTypes(traits.di), vulnerable = traitTypes(traits.dv);
   const bypass = bypassProperties(source);
@@ -145,12 +145,14 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     parts.splice(0, parts.length, { amount: 1, types: parts[0]?.types ?? ["untyped"], nonlethal: true }); original = 1;
   }
   for (const p of parts) p.amount = Math.max(0, p.amount);
-  // Halve the combined rolled total once, distributing the rounding deterministically.
-  if (half) {
+  // Scale the combined rolled total once, distributing rounding deterministically.
+  const scale = half ? 0.5 : multiplier;
+  if (scale !== 1) {
     let carry = 0;
-    for (const p of parts) { const v = p.amount / 2 + carry; p.amount = Math.floor(v); carry = v - p.amount; }
+    for (const p of parts) { const v = p.amount * scale + carry; p.amount = Math.floor(v); carry = v - p.amount; }
   }
   const details = [];
+  if (scale === 1.5) details.push('Исходный урон умножен на 1,5 с округлением вниз до применения защит.');
   let absorbed = 0, drBypassed = false;
   for (const p of parts) {
     const before = p.amount;

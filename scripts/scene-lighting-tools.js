@@ -1,5 +1,21 @@
 const LIGHTING_TOOLS_MODULE = "pf1e-ru-improvements";
 let updatingSceneLowLight = false;
+let updatingSceneLights = false;
+
+async function setSceneLightsEnabled(enabled) {
+  const scene = canvas?.scene;
+  if (!game.user?.isGM || !scene || updatingSceneLights) return;
+  updatingSceneLights = true;
+  try {
+    const updates = scene.lights.contents
+      .filter(light => Boolean(light.hidden) === enabled)
+      .map(light => ({ _id: light.id, hidden: !enabled }));
+    if (updates.length) await scene.updateEmbeddedDocuments('AmbientLight', updates);
+  } catch (error) {
+    console.error(`${LIGHTING_TOOLS_MODULE} | Scene lights update failed`, error);
+    ui.notifications.error(game.i18n.localize('PF1ERU.Lighting.Error'));
+  } finally { updatingSceneLights = false; }
+}
 
 async function setSceneLowLight(disabled) {
   const scene = canvas?.scene;
@@ -30,6 +46,12 @@ Hooks.on("getSceneControlButtons", controls => {
     if (lighting.tools.some(tool => tool.name === name)) continue;
     lighting.tools.push({ name, title: `PF1ERU.Lighting.${suffix}`, icon: `fas ${icon}`,
       button: true, onClick: () => setSceneLowLight(disabled) });
+  }
+  for (const [enabled, suffix, icon] of [[true, 'On', 'fa-lightbulb'], [false, 'Off', 'fa-power-off']]) {
+    const name = `${LIGHTING_TOOLS_MODULE}-lights-${suffix.toLowerCase()}`;
+    if (lighting.tools.some(tool => tool.name === name)) continue;
+    lighting.tools.push({ name, title: `PF1ERU.Lighting.All${suffix}`, icon: `fas ${icon}`,
+      button: true, onClick: () => setSceneLightsEnabled(enabled) });
   }
 });
 
