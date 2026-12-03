@@ -1,6 +1,7 @@
+import { renderAttackEnhancements } from "./attack-enhancements.js";
 import { MATERIALS } from "./special-materials-data.js";
 import { renderOtherEffects } from './other-effects.js';
-import { availableMaterials, equipmentStats, gearKind, EQUIPMENT_MATERIALS } from "./material-equipment-rules.js";
+import { availableMaterials, durabilityEnhancement, equipmentStats, gearKind, EQUIPMENT_MATERIALS } from "./material-equipment-rules.js";
 export const MODULE = "pf1e-ru-improvements";
 export const ALIGNMENTS = { good: "Оружие добра", evil: "Оружие зла", chaotic: "Оружие хаотичности", lawful: "Оружие порядка" };
 export const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -19,7 +20,7 @@ export function initialMaterialConfig(item) {
     for (const key of ["hp", "hardness", "weight"]) if (Number.isFinite(config.overrides?.[key]))
       config.manual[key] = config.overrides[key] + (key === "hp" ? enh * 10 : key === "hardness" ? enh * 2 : 0);
   }
-  config.id ??= ""; config.version = 2; config.enabled = true;
+  config.id ??= ""; config.version = 3; config.enabled = true;
   return config;
 }
 function materialDialog(item) {
@@ -37,7 +38,7 @@ function materialDialog(item) {
       const form = html[0].querySelector("form"); if (!form.reportValidity()) return false;
       const data = new FormData(form);
       for (const key of ["hp", "hardness", "weight"]) config.manual[key] = data.get(key) === "" ? null : Number(data.get(key));
-      config.manual.enhancement = enhancement(item);
+      config.manual.enhancement = durabilityEnhancement(gearKind(item.type, item._source.system), enhancement(item), config.secondaryEnhancement);
       for (const [key, name] of [["hp", "baseHp"], ["hardness", "baseHardness"], ["weight", "baseWeight"], ["price", "basePrice"]]) config.base[key] = Number(data.get(name));
       config.base.steel = data.has("steel"); config.materialPrice = data.get("materialPrice") === "" ? null : Number(data.get("materialPrice"));
       await item.update({ [`flags.${MODULE}.material`]: config });
@@ -48,6 +49,12 @@ Hooks.on("renderItemSheet", (app, html) => {
   const item = app.item ?? app.object;
   if (game.system.id !== "pf1" || !applicable(item)) return;
   const root = html[0] ?? html, config = initialMaterialConfig(item), m = MATERIALS.find(m => m.id === config.id);
+  const stored = materialConfig(item);
+  if (app.isEditable && item.isOwner && stored.enabled && stored.version < 3 && stored.secondaryEnhancement > 0
+    && gearKind(item.type, item._source.system) === "shield") {
+    // Recalculate existing enchanted shields with their saved base and current damage.
+    void item.update({ [`flags.${MODULE}.material.version`]: 3 }).catch(error => console.error(MODULE, error));
+  }
   const host = root.querySelector('.tab[data-tab="details"]') ?? root.querySelector(".item-properties");
   if (!host || root.querySelector(".pf1ru-material-controls")) return;
   const group = document.createElement("div"); group.className = "pf1ru-material-controls";
@@ -70,6 +77,7 @@ Hooks.on("renderItemSheet", (app, html) => {
   const auraField = host.querySelector('[name="system.cl"], [name="system.aura.school"]')?.closest(".form-group");
   const auraHeader = auraField?.previousElementSibling;
   if (auraHeader?.matches("h3.form-header")) auraHeader.before(group); else host.append(group);
+  renderAttackEnhancements(item, app, root);
   renderOtherEffects(item,app,group);
   if (materialConfig(item).enabled) {
     for (const input of root.querySelectorAll('[name="system.price"], [data-attr-name="system.price"], .price-description-input')) {
@@ -80,10 +88,11 @@ Hooks.on("renderItemSheet", (app, html) => {
   }
 });
 Hooks.on("preUpdateItem", (item, change) => {
-  if (game.system.id !== "pf1" || !applicable(item)) return;
+  if (game.system.id !== "pf1") return;
   const expanded = foundry.utils.expandObject(change), old = materialConfig(item), sys = item._source.system;
+  if (!applicable(item) && !(old.enabled && gearKind(item.type, { ...sys, ...expanded.system }))) return;
   const incoming = get(expanded, `flags.${MODULE}.material`), enhPath = item.type === "equipment" ? "system.armor.enh" : "system.enh";
-  const paths = [enhPath, "system.masterwork", "system.equipmentSubtype", "system.weaponSubtype", "system.properties.dbl"];
+  const paths = [enhPath, ...(old.enabled ? ["system.subType"] : []), "system.masterwork", "system.equipmentSubtype", "system.weaponSubtype", "system.properties.dbl"];
   const basePaths = { hp: 'system.hp.max', hardness: 'system.hardness', weight: 'system.weight.value', price: 'system.price' };
   if(item.type==='equipment')Object.assign(basePaths,{ac:'system.armor.value',dex:'system.armor.dex',acp:'system.armor.acp',spellFailure:'system.spellFailure'});
   if (old.enabled) paths.push(...Object.values(basePaths));
@@ -121,7 +130,7 @@ export function materialArmorPenalties(wrapped, ...args) {
   const changed = [];
   for (const item of this.items ?? []) {
     const config = materialConfig(item);
-    if (item.type !== "equipment" || !config.enabled || config.version !== 2) continue;
+    if (item.type !== "equipment" || !config.enabled || !(config.version >= 2)) continue;
     changed.push([item, item.system.masterwork, item.system.equipmentSubtype]); item.system.masterwork = false;
     if (lighterCategories.has(item)) item.system.equipmentSubtype = lighterCategories.get(item);
   }
@@ -132,7 +141,7 @@ export function materialArmorMovement(wrapped, ...args) {
   const changed = [];
   for (const item of this.items ?? []) {
     const config = materialConfig(item), type = item.system.equipmentSubtype;
-    if (item.type !== "equipment" || !config.enabled || config.version !== 2 || !EQUIPMENT_MATERIALS[config.id]?.lighter || lighterCategories.has(item)) continue;
+    if (item.type !== "equipment" || !config.enabled || !(config.version >= 2) || !EQUIPMENT_MATERIALS[config.id]?.lighter || lighterCategories.has(item)) continue;
     const lighter = { heavyArmor: "mediumArmor", mediumArmor: "lightArmor" }[type]; if (!lighter) continue;
     changed.push([item, type]); lighterCategories.set(item, type); item.system.equipmentSubtype = lighter;
   }

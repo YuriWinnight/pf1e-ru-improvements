@@ -976,3 +976,26 @@
 #chat-log .pf1e-ru-curse-whisper p {
   margin: 0.18rem 0;
 }
+
+.sheet.actor.character .sheet-header .summary li.race-container[data-item-id] {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  min-width: 0;
+}
+.sheet.actor.character .sheet-header .summary li.race-container > .race.item-image {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.sheet.actor.character .sheet-header .summary li.race-container > .race + div {
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sheet.actor.character .sheet-header .summary li.race-container > .race + div::-webkit-scrollbar { display: none; }
+.pf1 .form-fields .pf1ru-bind-actions { flex: 0 0 auto; width: auto; }

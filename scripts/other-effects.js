@@ -69,7 +69,7 @@ export function renderOtherEffects(item,app,materialGroup) {
 
 export function statisticsContent(item) {
   const config=initialMaterialConfig(item), system=item._source.system, enh=enhancement(item), armor=isArmor(item);
-  const clean={...config,otherEffects:[],manual:{}};
+  const clean={...config,secondaryEnhancement:0,otherEffects:[],manual:{}};
   // PF1 adds actual enhancement to armor AC itself; include it for display
   // without writing it into armor.value or counting property equivalents.
   const stats=(c,e=enh)=>{const value=equipmentStats(c,system,item.type,e);return armor?{...value,ac:value.ac+e}:value;};
@@ -77,6 +77,7 @@ export function statisticsContent(item) {
   const material=stats({...clean,masterworkChoice:false},0);
   const masterwork=stats(clean,0);
   const magic=stats(clean);
+  const secondMagic=stats({...clean,secondaryEnhancement:config.secondaryEnhancement});
   const manual=stats({...config,otherEffects:[]});
   const final=stats(config);
   const format=v=>v==null?'Без ограничения':String(Math.round(v*1000)/1000);
@@ -89,7 +90,7 @@ export function statisticsContent(item) {
   const fields=Object.entries(EFFECT_FIELDS).filter(([k])=>k!=='enhancement'&&(armor||!armorEffectFields.has(k)));
   const diff=(a,b)=>fields.filter(([k])=>a[k]!==b[k]).map(([k,label])=>`${label}: ${format(a[k])} → ${format(b[k])}${difference(a[k],b[k])}`).join('; ')||'Без изменений';
   const materialName=MATERIALS.find(m=>m.id===config.id)?.name??'Обычный материал';
-  const rows=[['Исходные параметры',fields.map(([k,label])=>`${label}: ${format(plain[k])}`).join('; ')],[`Особый материал: ${materialName}`,diff(plain,material)],['Искусная работа',diff(material,masterwork)],[`Бонус усиления +${enh}`,diff(masterwork,magic)],['Ручная настройка материала',diff(magic,manual)]];
+  const rows=[['Исходные параметры',fields.map(([k,label])=>`${label}: ${format(plain[k])}`).join('; ')],[`Особый материал: ${materialName}`,diff(plain,material)],['Искусная работа',diff(material,masterwork)],[`Бонус усиления +${enh}`,diff(masterwork,magic)],...(secondMagic.priceParts.secondaryEnhancement ? [[armor?'Усиление удара щитом':'Вторичный бонус усиления',diff(magic,secondMagic)]] : []),['Ручная настройка материала',diff(secondMagic,manual)]];
   if(!armor&&enh)rows[3][1]+=`; Бонус усиления к атаке и урону: +${enh}`;
   let previous=manual;const applied=[];
   for(const effect of config.otherEffects??[]) {

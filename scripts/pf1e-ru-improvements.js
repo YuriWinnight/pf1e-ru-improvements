@@ -762,6 +762,7 @@ const RU_OVERRIDES = {
   "PF1.Application.ActionChooser.Title": "{actor} использует {item}",
   "PFPGA.AC.TouchShort": "Касание",
   "PFPGA.AC.FlatFootedShort": "Врасплох",
+  "PF1AS.InfoMissingClass": "У этого персонажа отсутствует класс. Перейдите во вкладку «Особенности» и добавьте его.",
   "PF1AS.Abilities": "Характеристики",
   "PF1AS.AbilityScores": "Значение характеристик",
   "PF1AS.ACShort": "КБ",
@@ -2755,6 +2756,10 @@ Hooks.on("closeActorSheet", (app) => {
 });
 Hooks.on("renderItemSheet", (app, html) => {
   const root = html?.[0] ?? html;
+  if (isRussian() && (app.item ?? app.object)?.type === "equipment") {
+    const header = root.querySelector('[name="system.masterwork"]')?.closest(".form-group")?.previousElementSibling;
+    if (header?.matches("h3.form-header")) header.textContent = "Статус снаряжения";
+  }
   translateWeaponPropertyCheckboxes(root);
   translateScriptCallSectionLabels(root);
   translateChargeSourceLabel(root);

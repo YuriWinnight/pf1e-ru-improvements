@@ -327,9 +327,35 @@ Hooks.on("updateChatMessage", (source, change, options, userId) => {
   }
 });
 
+function colorVisibleAttackResults(message, root) {
+  const selector = '.chat-attack[data-index] > table > tbody > tr.attack';
+  if (!root.querySelector(selector + ' > td.roll > span:only-child:not([class])')) return;
+  const template = document.createElement('template');
+  template.innerHTML = message.content;
+  const original = new Map(Array.from(template.content.querySelectorAll(selector), row =>
+    [row.closest('.chat-attack').dataset.index, row]));
+  for (const row of root.querySelectorAll(selector)) {
+    const source = original.get(row.closest('.chat-attack').dataset.index);
+    if (!source || row.cells.length !== source.cells.length) continue;
+    for (const cell of row.cells) {
+      const total = cell.querySelector(':scope > span:only-child:not([class])');
+      const roll = source.cells[cell.cellIndex].querySelector(':scope > a.inline-roll');
+      if (!total || !roll || total.textContent.trim() !== roll.textContent.trim()) continue;
+      // Same precedence as PF1. Copy only the visual state to the sanitized number.
+      const color = ['failure', 'success', 'critical-threat'].find(state => roll.classList.contains(state));
+      if (color) total.dataset.pf1ruRollColor = color;
+    }
+  }
+}
+
 Hooks.on("renderChatMessage", async (message, html) => {
   if (game.system.id !== "pf1") return;
   const root = html[0] ?? html, receipt = flag(message, "damageReceipt"), snapshot = flag(message, "damageSnapshot");
+  if (!game.user.isGM && message.isContentVisible && typeof message.content === 'string'
+    && (!message.whisper?.length || message.whisper.includes(game.user.id) || (message.isAuthor && !message.blind))) {
+    // Let PF1 finish replacing the original links regardless of hook registration order.
+    queueMicrotask(() => colorVisibleAttackResults(message, root));
+  }
   if (receipt) {
     root.querySelectorAll('.pf1ru-damage-receipt > p.notes').forEach(note => note.remove());
     // Also enhance old receipts, without rewriting their saved HTML or HP.
@@ -387,7 +413,12 @@ Hooks.on("renderChatMessage", async (message, html) => {
       button.classList.add('pf1ru-damage-one-and-half');
       button.innerHTML = '<i class="fas fa-hammer"></i><i class="absolute">1,5</i>';
       heading.classList.add('pf1ru-damage-actions');
-      buttons.at(-1).after(button);
+      if (heading.parentElement.querySelectorAll('th [data-action="applyDamage"]').length > buttons.length) {
+        const actions = document.createElement('span');
+        actions.className = 'pf1ru-critical-actions';
+        buttons[0].before(actions);
+        actions.append(...buttons, button);
+      } else buttons.at(-1).after(button);
     }
     const index = Number(container.dataset.index), attack = snapshot?.attacks[index];
     if (!attack || attack.healing || !attack.damage.length) continue;

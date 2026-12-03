@@ -41,6 +41,9 @@ export function availableMaterials(type, system) {
   const kind = gearKind(type, system);
   return MATERIALS.filter(m => EQUIPMENT_MATERIALS[m.id]?.kinds.includes(kind));
 }
+export function durabilityEnhancement(kind, enhancement, secondary) {
+  return Math.max(0, Number(enhancement) || 0, kind === 'shield' ? Number(secondary) || 0 : 0);
+}
 export function equipmentStats(config, system, type, enhancement) {
   const kind = gearKind(type, system), rule = EQUIPMENT_MATERIALS[config.id] ?? {};
   const base = config.base, enh = Math.max(0, Number(enhancement) || 0), isArmor = type === "equipment";
@@ -48,13 +51,19 @@ export function equipmentStats(config, system, type, enhancement) {
   // pass them to materialStats or store them in PF1's actual enhancement field.
   const equivalent = Math.max(0, effectTotals(config.otherEffects, isArmor).enhancement);
   const priceEnhancement = enh + equivalent;
-  const stats = materialStats(base, config.id, enh, isArmor);
+  const secondary = (kind === 'shield' || (type === 'weapon' && system.properties?.dbl))
+    ? Math.max(0, Number(config.secondaryEnhancement) || 0) : 0;
+  const durability = durabilityEnhancement(kind, enh, secondary);
+  const stats = materialStats(base, config.id, durability, isArmor);
   for (const key of ["hp", "hardness", "weight"]) {
     const n = config.manual?.[key];
-    if (Number.isFinite(n)) stats[key] = Math.max(0, n + (key === "weight" ? 0 : (enh - (config.manual.enhancement ?? enh)) * (key === "hp" ? 10 : 2)));
+    if (Number.isFinite(n)) stats[key] = Math.max(0, n + (key === "weight" ? 0 : (durability - (config.manual.enhancement ?? durability)) * (key === "hp" ? 10 : 2)));
   }
-  const requiredMasterwork = Boolean(rule.masterwork || enh > 0);
-  stats.masterwork = Boolean(requiredMasterwork || config.masterworkChoice);
+  const secondaryMagic = secondary ** 2 * 2000;
+  // Shield armor and the striking surface are enchanted independently.
+  const secondaryMasterwork = kind === 'shield' && secondary > 0 ? 300 : 0;
+  const baseMasterwork = Boolean(rule.masterwork || enh > 0 || config.masterworkChoice || (kind !== 'shield' && secondary > 0));
+  stats.masterwork = baseMasterwork || secondary > 0;
   const mwPrice = kind === "ammo" ? 6 : isArmor ? 150 : system.properties?.dbl ? 600 : 300;
   let surcharge = !config.id ? 0 : rule.prices?.[kind] ?? (kind === "weapon" ? rule.weaponPrices?.[system.weaponSubtype] : undefined);
   if (config.id === "silver" && kind === "weapon" && system.properties?.dbl) surcharge = config.silverEnds === 1 ? 90 : 180;
@@ -65,16 +74,17 @@ export function equipmentStats(config, system, type, enhancement) {
   if (config.id === "viridium" && config.reinforced) surcharge += kind === "ammo" ? 20 : 1000;
   stats.priceUnknown = surcharge == null;
   if (Number.isFinite(config.materialPrice)) { surcharge = config.materialPrice; stats.priceUnknown = false; }
-  const mw = stats.masterwork && (!rule.masterwork || rule.separateMasterwork) ? mwPrice : 0;
+  const mw = baseMasterwork && (!rule.masterwork || rule.separateMasterwork) ? mwPrice : 0;
   const priceFactor = (isArmor ? 1000 : 2000) / (kind === "ammo" ? 50 : 1);
   const magic = priceEnhancement ** 2 * priceFactor;
   // Cold iron's one-time magic surcharge is part of the price, not a cumulative update.
-  const specialMagic = config.id === "cold-iron" && priceEnhancement > 0 ? 2000 / (kind === "ammo" ? 50 : 1) : 0;
-  stats.price = Math.round((base.price + (surcharge ?? 0) + mw + magic + specialMagic) * 100) / 100;
-  stats.priceParts = { base: base.price, material: surcharge ?? 0, masterwork: mw, enhancement: enh ** 2 * priceFactor, effectEnhancement: magic - enh ** 2 * priceFactor, specialMagic };
+  const enchantedEnds = Number(priceEnhancement > 0) + Number(secondary > 0);
+  const specialMagic = config.id === "cold-iron" ? enchantedEnds * 2000 / (kind === "ammo" ? 50 : 1) : 0;
+  stats.price = Math.round((base.price + (surcharge ?? 0) + mw + magic + specialMagic + secondaryMagic + secondaryMasterwork) * 100) / 100;
+  stats.priceParts = { base: base.price, material: surcharge ?? 0, masterwork: mw + secondaryMasterwork, enhancement: enh ** 2 * priceFactor, effectEnhancement: magic - enh ** 2 * priceFactor, secondaryEnhancement: secondaryMagic, specialMagic };
   if (isArmor) {
     const materialReduction = kind === "shield" ? (rule.shieldAcp ?? rule.acp ?? 0) : rule.acp ?? 0;
-    const reduction = Math.max(rule.masterwork ? 1 : 0, materialReduction) + (stats.masterwork && !rule.masterwork ? 1 : 0);
+    const reduction = Math.max(rule.masterwork ? 1 : 0, materialReduction) + (baseMasterwork && !rule.masterwork ? 1 : 0);
     stats.acp = Math.sign(base.acp || 1) * Math.max(0, Math.abs(base.acp ?? 0) - reduction);
     stats.dex = base.dex == null ? null : base.dex + (rule.dex ?? 0);
     stats.spellFailure = Math.min(100, Math.max(Math.min(base.spellFailure ?? 0, rule.minAsf ?? 0), (base.spellFailure ?? 0) + (rule.asf ?? 0)));

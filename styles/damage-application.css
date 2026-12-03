@@ -104,3 +104,50 @@
   margin-left: 4px;
   min-width: 22px;
 }
+
+.pf1 .pf1ru-critical-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 0 3px;
+}
+.pf1 .pf1ru-critical-actions > a.inline-action {
+  position: relative;
+  margin: 0;
+  min-width: 20px;
+}
+
+.pf1ru-enhancement-action-list {
+  padding-bottom: 8px;
+}
+.pf1ru-enhancement-action-list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.pf1ru-enhancement-action-list img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex: none;
+}
+
+/* PF1 replaces obscured roll links with plain spans containing only the total. */
+.pf1.chat-card .chat-attack td.roll > span:only-child:not([class]) {
+  background: var(--pf1ru-roll-background, #ddd);
+  padding: 1px 4px;
+  border: 1px solid var(--color-border-dark-tertiary);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.pf1.chat-card [data-pf1ru-roll-color="critical-threat"] { --pf1ru-roll-background: var(--pf1-roll-critical); }
+.pf1.chat-card [data-pf1ru-roll-color="success"] { --pf1ru-roll-background: var(--pf1-roll-success); }
+.pf1.chat-card [data-pf1ru-roll-color="failure"] { --pf1ru-roll-background: var(--pf1-roll-failure); }
+.pf1.chat-card .chat-attack td.roll > span:only-child:not([class])::before {
+  content: "\f6cf";
+  font: var(--fa-font-solid, 900 1em "Font Awesome 6 Free");
+  color: var(--color-text-dark-inactive);
+  margin-right: 0.45em;
+}
