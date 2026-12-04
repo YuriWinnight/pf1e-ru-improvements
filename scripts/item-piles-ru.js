@@ -162,8 +162,12 @@ function onRender(app, html) {
   if (!enabled()) return;
   // SvelteApplication replaces _element while Foundry's hook still receives
   // its detached initial HTML. Observe the mounted application shell instead.
-  const element = app.element?.[0] ?? app.element ?? html?.[0] ?? html;
-  const root = element?.matches?.(".item-piles-app") ? element : element?.closest?.(".item-piles-app");
+  const shell = app.element;
+  const mounted = shell instanceof Element ? shell : shell?.[0];
+  const element = mounted instanceof Element ? mounted : (html instanceof Element ? html : html?.[0]);
+  // Embedded journal pages may have no window at all. jQuery.closest() on an
+  // empty collection returns another collection, not a DOM element or null.
+  const root = element instanceof Element ? element.closest(".item-piles-app") : null;
   if (!root) return;
   root.classList.add("pf1e-ru-item-piles");
   const previous = observers.get(app);
