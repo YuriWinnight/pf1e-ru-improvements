@@ -1,0 +1,107 @@
+const MODULE = "pf1e-ru-improvements";
+const VALUE = "system.attributes.hp.value";
+const NONLETHAL = "system.attributes.hp.nonlethal";
+
+function usesHitPoints(actor) {
+  const type = { character: "pc", npc: "npc" }[actor?.type];
+  return type && !game.settings.get("pf1", "healthConfig").variants[type]?.useWoundsAndVigor;
+}
+
+export function healingUpdate(actor, amount) {
+  const hp = actor.system.attributes.hp;
+  const update = { [VALUE]: Math.max(hp.value, Math.min(hp.max, hp.value + amount)) };
+  if (hp.nonlethal > 0 && usesHitPoints(actor)) {
+    update[NONLETHAL] = Math.max(0, hp.nonlethal - amount);
+  }
+  return update;
+}
+
+// PF1 9.6 rolls the dialog's final formula, applies its multiplier and caps HP
+// before calling update. Give this calculation a local view with room for both
+// pools, then cap each separately in the single write to the real actor.
+function healingTarget(target) {
+  const token = target instanceof Token;
+  const actor = token ? target.actor : target;
+  if (!(actor instanceof Actor) || !(actor.system.attributes?.hp?.nonlethal > 0) || !usesHitPoints(actor)) return target;
+  const view = Object.create(actor, {
+    id: { value: actor.id },
+    name: { value: actor.name },
+    type: { value: actor.type },
+    isOwner: { get: () => actor.isOwner },
+    system: { get() {
+      const { attributes, traits } = actor.system;
+      const hp = attributes.hp;
+      const max = Math.max(hp.max, hp.value + (hp.nonlethal || 0));
+      return { traits, attributes: { ...attributes, hp: { ...hp, max } } };
+    } },
+    update: { value(changes, options) {
+      const amount = changes[VALUE] - actor.system.attributes.hp.value;
+      if (amount > 0) Object.assign(changes, healingUpdate(actor, amount));
+      return actor.update(changes, options);
+    } }
+  });
+  return token ? Object.create(target, {
+    id: { value: target.id }, name: { value: target.name }, actor: { value: view }
+  }) : view;
+}
+
+function applyHealing(wrapped, value, options = {}) {
+  if (!(value < 0)) return wrapped(value, options);
+  const targets = Array.isArray(options.targets) ? options.targets : canvas.tokens.controlled;
+  return wrapped(value, { ...options, targets: targets.map(healingTarget) });
+}
+
+function changeTokenHealth(wrapped, attribute, value, isDelta = false, isBar = true) {
+  const hp = this.system.attributes?.hp;
+  if (attribute === "attributes.hp" && hp?.nonlethal > 0 && usesHitPoints(this)) {
+    const amount = isDelta ? Number(value) : value - hp.value - (hp.temp || 0);
+    if (amount > 0 && Number.isFinite(amount)) {
+      const updates = healingUpdate(this, amount);
+      const allowed = Hooks.call("modifyTokenAttribute", { attribute, value: amount, isDelta, isBar }, updates);
+      return allowed === false ? Promise.resolve(this) : this.update(updates);
+    }
+  }
+  return wrapped(attribute, value, isDelta, isBar);
+}
+
+Hooks.once("setup", () => {
+  if (game.system.id !== "pf1") return;
+  const ActorPF = pf1.documents.actor.ActorPF;
+  if (game.modules.get("lib-wrapper")?.active && globalThis.libWrapper) {
+    libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.applyDamage", applyHealing, "WRAPPER");
+    libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.prototype.modifyTokenAttribute", changeTokenHealth, "MIXED");
+  } else {
+    const apply = ActorPF.applyDamage, modify = ActorPF.prototype.modifyTokenAttribute;
+    ActorPF.applyDamage = function(...args) { return applyHealing.call(this, apply.bind(this), ...args); };
+    ActorPF.prototype.modifyTokenAttribute = function(...args) { return changeTokenHealth.call(this, modify.bind(this), ...args); };
+  }
+});
+
+// PF1 normally discards the part of a "+5" entry above max before submitting.
+// Let the full amount reach preUpdateActor when there is nonlethal damage.
+Hooks.on("renderActorSheet", (sheet, html) => {
+  const actor = sheet.actor ?? sheet.object;
+  if (game.system.id !== "pf1" || !(actor?.system?.attributes?.hp?.nonlethal > 0) || !usesHitPoints(actor)) return;
+  for (const field of (html[0] ?? html).querySelectorAll('span.text-box.allow-relative[name="system.attributes.hp.value"]')) {
+    field.classList.add("no-value-cap");
+  }
+});
+
+// Direct sheet edits and external healing that only write current HP.
+// Rest and damage corrections already provide their own nonlethal totals.
+Hooks.on("preUpdateActor", (actor, changed) => {
+  const hp = changed.system?.attributes?.hp;
+  if (game.system.id !== "pf1" || hp?.value == null || hp.nonlethal !== undefined
+    || hp.max !== undefined || hp.base !== undefined || changed.flags?.[MODULE]?.lastDamageReceipt) return;
+  const current = actor.system.attributes?.hp;
+  if (!(current?.nonlethal > 0) || !usesHitPoints(actor)) return;
+  const amount = hp.value - current.value;
+  if (!(amount > 0) || !Number.isFinite(amount)) return;
+  const update = healingUpdate(actor, amount);
+  hp.nonlethal = update[NONLETHAL];
+  if (hp.value !== update[VALUE]) {
+    hp.value = update[VALUE];
+    // PF1._preUpdate has already derived the offset from the uncapped value.
+    if (hp.offset !== undefined) hp.offset = hp.value - current.max;
+  }
+});

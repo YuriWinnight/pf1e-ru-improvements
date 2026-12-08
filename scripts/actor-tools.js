@@ -1,3 +1,5 @@
+import { healingUpdate } from "./nonlethal-healing.js";
+
 const MODULE_ID = "pf1e-ru-improvements";
 const PARTY_FOLDER_ID = "pf1e-party-folder";
 const UNKNOWN_ICON_FLAG = "unidentifiedIcon";
@@ -1068,34 +1070,39 @@ async function resolveFastHealingActor(data) {
   return data?.actorId ? game.actors.get(data.actorId) : null;
 }
 
-async function applyFastHealingFromMessage(message, button = null) {
-  const data = message?.getFlag?.(MODULE_ID, "fastHealing") ?? gprop(message, `flags.${MODULE_ID}.fastHealing`);
-  if (!data || data.applied) return;
+async function applyFastHealingFromMessage(message, button = null, source = MODULE_ID) {
+  const data = message?.getFlag?.(source, "fastHealing") ?? gprop(message, `flags.${source}.fastHealing`);
+  if (!data || data.applied || data.cancelled) return;
   const actor = await resolveFastHealingActor(data);
   if (!actor || !canManageActor(actor)) return ui.notifications.warn("Недостаточно прав для восстановления ПЗ этого персонажа.");
   const amount = Math.max(0, Math.floor(toNumber(data.amount, 0)));
   const current = toNumber(gprop(actor, "system.attributes.hp.value"), 0);
-  const maximum = Math.max(0, toNumber(gprop(actor, "system.attributes.hp.max"), current));
-  const next = Math.min(maximum, current + amount);
-  const restored = Math.max(0, next - current);
-  if (restored) await actor.update({ "system.attributes.hp.value": next }, { diff: true });
+  const changes = healingUpdate(actor, amount);
+  const next = changes["system.attributes.hp.value"];
+  const restored = next - current;
+  const nonlethal = toNumber(actor.system.attributes.hp.nonlethal);
+  const relieved = nonlethal - (changes["system.attributes.hp.nonlethal"] ?? nonlethal);
+  if (restored || relieved) await actor.update(changes, { diff: true });
   await message.update({
-    [`flags.${MODULE_ID}.fastHealing.applied`]: true,
-    [`flags.${MODULE_ID}.fastHealing.cancelled`]: false,
-    [`flags.${MODULE_ID}.fastHealing.restored`]: restored,
-    [`flags.${MODULE_ID}.fastHealing.hpBefore`]: current,
-    [`flags.${MODULE_ID}.fastHealing.hpAfter`]: next
+    [`flags.${source}.fastHealing.applied`]: true,
+    [`flags.${source}.fastHealing.cancelled`]: false,
+    [`flags.${source}.fastHealing.restored`]: restored,
+    [`flags.${source}.fastHealing.nonlethalHealed`]: relieved,
+    [`flags.${source}.fastHealing.hpBefore`]: current,
+    [`flags.${source}.fastHealing.hpAfter`]: next
   });
+  const summary = [restored || !relieved ? `Восстановлено ${restored} ПЗ` : "",
+    relieved ? `Снято ${relieved} нелетального урона` : ""].filter(Boolean).join(". ");
   if (button) {
     button.classList.add("is-applied");
     button.disabled = true;
-    button.innerHTML = `<i class="fas fa-check"></i> Восстановлено ${restored} ПЗ`;
+    button.innerHTML = `<i class="fas fa-check"></i> ${summary}`;
   }
-  ui.notifications.info(`${actor.name}: восстановлено ${restored} ПЗ быстрым лечением.`);
+  ui.notifications.info(`${actor.name}. ${summary}.`);
 }
 
-async function undoFastHealingFromMessage(message) {
-  const data = message?.getFlag?.(MODULE_ID, "fastHealing") ?? gprop(message, `flags.${MODULE_ID}.fastHealing`);
+async function undoFastHealingFromMessage(message, source = MODULE_ID) {
+  const data = message?.getFlag?.(source, "fastHealing") ?? gprop(message, `flags.${source}.fastHealing`);
   if (!data?.applied) return;
   const actor = await resolveFastHealingActor(data);
   if (!actor || !canManageActor(actor)) return ui.notifications.warn("Недостаточно прав для изменения ПЗ этого персонажа.");
@@ -1104,13 +1111,18 @@ async function undoFastHealingFromMessage(message) {
   const recordedBefore = toNumber(data.hpBefore, current);
   const restored = Math.max(0, toNumber(data.restored, 0));
   const next = current === recordedAfter ? recordedBefore : current - restored;
-  await actor.update({ "system.attributes.hp.value": next }, { diff: true });
+  const changes = { "system.attributes.hp.value": next };
+  if (data.nonlethalHealed > 0) {
+    changes["system.attributes.hp.nonlethal"] = toNumber(actor.system.attributes.hp.nonlethal) + data.nonlethalHealed;
+  }
+  await actor.update(changes, { diff: true });
   await message.update({
-    [`flags.${MODULE_ID}.fastHealing.applied`]: false,
-    [`flags.${MODULE_ID}.fastHealing.cancelled`]: false,
-    [`flags.${MODULE_ID}.fastHealing.restored`]: 0,
-    [`flags.${MODULE_ID}.fastHealing.hpBefore`]: next,
-    [`flags.${MODULE_ID}.fastHealing.hpAfter`]: next
+    [`flags.${source}.fastHealing.applied`]: false,
+    [`flags.${source}.fastHealing.cancelled`]: source === PARTY_FOLDER_ID,
+    [`flags.${source}.fastHealing.restored`]: 0,
+    [`flags.${source}.fastHealing.nonlethalHealed`]: 0,
+    [`flags.${source}.fastHealing.hpBefore`]: next,
+    [`flags.${source}.fastHealing.hpAfter`]: next
   });
   ui.notifications.info(`${actor.name}: применение быстрого лечения отменено.`);
 }
@@ -1290,6 +1302,35 @@ Hooks.on("renderItemSheet", (sheet, html) => {
     console.error(`${MODULE_ID} | Не удалось добавить настройки проклятия в лист предмета.`, error);
   });
 });
+// Party Folder posts its own fast-healing cards for party members. Its native
+// handler caps healing before updating the actor and skips full-HP actors.
+Hooks.once("ready", () => {
+  if (game.system.id !== "pf1" || !game.modules.get(PARTY_FOLDER_ID)?.active) return;
+  Hooks.on("renderChatMessage", (message, html) => {
+    const button = (html[0] ?? html).querySelector('[data-action="apply-party-fast-healing"]');
+    if (!button) return;
+    button.addEventListener("click", event => {
+      const data = message.getFlag(PARTY_FOLDER_ID, "fastHealing");
+      const actor = data && game.actors.get(data.actorId);
+      if (!(actor?.system.attributes.hp?.nonlethal > 0)) return;
+      event.stopImmediatePropagation();
+      void applyFastHealingFromMessage(message, button, PARTY_FOLDER_ID);
+    }, { capture: true });
+  });
+  Hooks.on("getChatLogEntryContext", (_html, options) => {
+    const undo = options.find(option => option.name === "Отменить лечение");
+    if (!undo) return;
+    const original = undo.callback;
+    undo.callback = li => {
+      const message = getChatMessageFromContext(li);
+      if (message?.getFlag(PARTY_FOLDER_ID, "fastHealing")?.nonlethalHealed > 0) {
+        return undoFastHealingFromMessage(message, PARTY_FOLDER_ID);
+      }
+      return original(li);
+    };
+  });
+});
+
 Hooks.on("renderChatMessage", (message, html) => {
   const data = message.getFlag?.(MODULE_ID, "fastHealing") ?? gprop(message, `flags.${MODULE_ID}.fastHealing`);
   const root = html?.[0] ?? html;

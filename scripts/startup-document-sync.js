@@ -1,5 +1,9 @@
 const installed = new WeakMap();
 
+export function startupDocumentsReady() {
+  return installed.get(game.socket)?.done;
+}
+
 // A create notification may already be represented by the initial world data.
 // Recreating it would replace the document which the canvas just drew and leave
 // its old placeable behind. Keep that instance; subsequent queued updates still
