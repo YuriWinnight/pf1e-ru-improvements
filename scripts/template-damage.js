@@ -1,5 +1,5 @@
 import { MODULE, escapeHTML as esc } from './special-materials.js';
-import './template-targets.js';
+import { geometryTargets } from './template-targets.js';
 import { focusToken, bindTokenHover } from './token-navigation.js';
 import { queueDamageRequest, messageAudience } from './damage-application.js';
 import { TEMPLATE_DEFAULTS, evasionFor, saveSuccess, successDamage, targetDamageMode, uniqueTemplateTargets } from './template-damage-rules.js';
@@ -11,8 +11,14 @@ const gm = () => game.users.activeGM ?? game.users.find(u => u.active && u.isGM)
 const setting = key => game.settings.get(MODULE, key) ?? TEMPLATE_DEFAULTS[key];
 const saveNames = { ref: 'Реакция', fort: 'Стойкость', will: 'Воля' };
 const damageNames = { full: 'Полный урон', half: 'Половина урона', none: 'Без урона', excluded: 'Исключён' };
-let queue = Promise.resolve();
-const enqueue = task => { const result = queue.catch(console.error).then(task); queue = result; return result; };
+const jobs = new Map();
+function enqueue(id, task) {
+  const result = (jobs.get(id) ?? Promise.resolve()).then(task).catch(error => console.error(MODULE, error)).finally(() => {
+    if (jobs.get(id) === result) jobs.delete(id);
+  });
+  jobs.set(id, result);
+  return result;
+}
 Hooks.on('init', () => {
   if (game.system.id !== 'pf1') return;
   const labels = {
@@ -36,7 +42,11 @@ Hooks.on('pf1PreActionUse', use => {
     // layer is not yet proof of an empty area. PF1 will generate targets later.
     if (object?.getHighlightLayer && globalThis.canvas?.grid?.type !== 0) {
       const positions = object.getHighlightLayer()?.positions;
-      if (!positions || !(positions.size ?? positions.length)) return;
+      if (!positions || !(positions.size ?? positions.length)) {
+        const tokens = geometryTargets(object);
+        if (tokens?.length) use._pf1ruTemplateTargets = filterHeightTargets(uniqueTemplateTargets(tokens), use);
+        return;
+      }
     }
     use._pf1ruTemplateTargets = filterHeightTargets(uniqueTemplateTargets(object.getTokensWithin()), use);
   }
@@ -122,7 +132,8 @@ async function saveNotes(actor, type) {
 export async function rollTemplateSave(state, row) {
   await rollResistance(state, row);
   if (row.resistance?.success === false) return;
-  const actor = await fromUuid(row.actorUuid), token = await fromUuid(row.uuid);
+  const token = await fromUuid(row.uuid);
+  const actor = token?.actor?.uuid === row.actorUuid ? token.actor : null;
   if (!actor) throw new Error('Актёр больше не существует.');
   row.notes = await saveNotes(actor, state.saveType);
   if (!saveNames[state.saveType] || !Number.isFinite(state.dc)) throw new Error('Проверьте тип испытания и СЛ в действии; результат можно задать вручную.');
@@ -178,7 +189,10 @@ async function applyTemplateDamage(card, state) {
   const request = { id: foundry.utils.randomID(), user: game.user, getFlag: (m, k) => k === 'damageRequest' ? { source: card.id, index: 0, mode: 'full' } : undefined,
     delete: async () => {}, update: async data => { failure = data.content.replace(/<[^>]*>/g, ''); } };
   const receipt = await queueDamageRequest(request);
-  state.status = receipt ? 'applied' : 'error'; state.error = failure ?? (receipt ? null : 'Списание не завершено. Проверьте ОЗ перед дальнейшими действиями.');
+  const failed = flag(receipt, 'damageReceipt')?.rows?.filter(row => row.error || row.pending) ?? [];
+  state.status = receipt && !failed.length ? 'applied' : 'error';
+  state.error = failure ?? (failed.length ? 'Не удалось списать урон у следующих целей: ' + failed.map(row => row.name).join(', ') + '. Подробности в уведомлении об уроне.'
+    : receipt ? null : 'Списание не завершено. Проверьте ОЗ перед дальнейшими действиями.');
   state.receipt = receipt?.id ?? null; state.revision++; await saveCard(card, state);
 }
 export async function createTemplateCards(source, { resume = false } = {}) {
@@ -245,18 +259,19 @@ export async function handleTemplateCommand(card, command, user) {
   }
 }
 Hooks.on('createChatMessage', message => {
-  if (game.system.id === 'pf1' && gm()?.id === game.user.id && flag(message, 'templateSource')) enqueue(() => createTemplateCards(message));
+  if (game.system.id === 'pf1' && gm()?.id === game.user.id && flag(message, 'templateSource')) enqueue(message.id, () => createTemplateCards(message));
 });
 Hooks.on('ready', () => {
   if (game.system.id !== 'pf1' || gm()?.id !== game.user.id || !setting('templateDamageEnabled')) return;
-  for (const message of game.messages) if (flag(message, 'templateSource')) enqueue(() => createTemplateCards(message, { resume: true }));
+  for (const message of game.messages) if (flag(message, 'templateSource') && flag(message, 'damageSnapshot')?.attacks?.some((attack, i) =>
+    !attack.healing && attack.damage.length && !flag(message, 'templateCards')?.[i])) enqueue(message.id, () => createTemplateCards(message, { resume: true }));
 });
 Hooks.on('updateChatMessage', (card, change, options, userId) => {
   if (game.system.id !== 'pf1' || gm()?.id !== game.user.id) return;
   const commands = foundry.utils.getProperty(foundry.utils.expandObject(change), `flags.${MODULE}.templateCommands`);
   for (const [id, command] of Object.entries(commands ?? {})) {
     if (id.startsWith('-=') || !command) continue;
-    enqueue(async () => { await handleTemplateCommand(card, command, game.users.find(u => u.id === userId)); await card.unsetFlag(MODULE, `templateCommands.${id}`); });
+    enqueue(card.id, async () => { await handleTemplateCommand(card, command, game.users.find(u => u.id === userId)); await card.unsetFlag(MODULE, `templateCommands.${id}`); });
   }
 });
 Hooks.on('renderChatMessage', (card, html) => {

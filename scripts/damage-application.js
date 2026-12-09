@@ -10,7 +10,7 @@ import { focusToken, bindTokenHover } from "./token-navigation.js";
 const clone = value => foundry.utils.deepClone(value);
 const flag = (doc, key) => doc?.getFlag(MODULE, key);
 const pendingClicks = new Set();
-let workQueue = Promise.resolve();
+const damageJobs = new Map();
 Hooks.on("init", () => {
   if (game.system.id !== "pf1") return;
   for (const [key, name] of [['damageReceiptGMOnly', 'Итоговый урон виден только ГМ'], ['templateSavesGMOnly', 'Испытания шаблонов видны только ГМ']]) {
@@ -78,11 +78,11 @@ Hooks.on("pf1PreDisplayActionUse", use => {
   const snapshot = use._pf1ruDamageSnapshot ?? snapshotAction(use);
   // Script calls can modify the rolled damage after the earlier hook. Keep the final rolls,
   // while preserving the weapon properties and marked targets captured for this attack.
-  use.shared.chatAttacks.forEach((atk, i) => {
-    if (!snapshot.attacks[i]) return;
-    snapshot.attacks[i].damage = atk.damage.rolls.map(r => r.toJSON());
-    snapshot.attacks[i].critDamage = atk.critDamage.rolls.map(r => r.toJSON());
-    snapshot.attacks[i].nonlethal = Boolean(atk.nonlethal);
+  let finalSnapshot;
+  snapshot.attacks = use.shared.chatAttacks.map((atk, i) => {
+    const attack = snapshot.attacks[i] ?? (finalSnapshot ??= snapshotAction(use)).attacks[i];
+    return { ...attack, damage: atk.damage.rolls.map(r => r.toJSON()), critDamage: atk.critDamage.rolls.map(r => r.toJSON()),
+      healing: Boolean(atk.isHealing), nonlethal: Boolean(atk.nonlethal) };
   });
   use.shared.chatData[`flags.${MODULE}.damageSnapshot`] = snapshot;
 });
@@ -169,18 +169,45 @@ function manualDialog(callback) {
       const input = html[0].querySelector("input"); if (input.reportValidity()) callback(Number(input.value));
     } }, cancel: { label: "Отмена" } }, default: "apply" }).render(true);
 }
+async function chooseTemplateRecipients(source) {
+  const snapshot = flag(source, "damageSnapshot");
+  const area = flag(source, "templateSource") ?? (snapshot && "templateWorkflowSource" in snapshot ? snapshot : null);
+  if (!area?.targets?.length) return null;
+  const choices = [];
+  for (const uuid of new Set(area.targets)) {
+    const token = await fromUuid(uuid);
+    if (token?.actor && owns(game.user, token.actor) && (game.user.isGM || !token.hidden)) choices.push({ uuid, name: token.name });
+  }
+  if (!choices.length) return null;
+  return new Promise(resolve => new Dialog({
+    title: "Кому применить урон?",
+    content: '<fieldset><legend>Цели шаблона</legend>' + choices.map((target, i) =>
+      '<label style="display:block"><input type="checkbox" name="recipient" value="' + i + '">' + esc(target.name) + '</label>').join("") + '</fieldset>',
+    buttons: {
+      apply: { label: "Применить", callback: html => resolve([...html[0].querySelectorAll('input:checked')].map(input => choices[input.value].uuid)) },
+      cancel: { label: "Отмена", callback: () => resolve([]) }
+    }, close: () => resolve([])
+  }).render(true));
+}
 export async function requestDamage(source, index, mode, amount, receipt = null, row = null) {
   if (!source || !authorized(game.user, receipt ?? source)) return;
   // Freeze the recipient selection at click time, before any asynchronous work.
   // Old attack targets remain available for SR/template automation only.
-  const targets = receipt ? [] : [...new Set((globalThis.canvas?.tokens?.controlled ?? [])
+  let targets = receipt ? [] : [...new Set((globalThis.canvas?.tokens?.controlled ?? [])
     .map(token => token.document?.uuid).filter(uuid => typeof uuid === 'string'))];
-  if (!receipt && !targets.length) { ui.notifications.warn('Выделите на карте токен, которому нужно применить урон.'); return; }
-  if (!await ownsTargets(game.user, source, receipt, row, targets)) return;
   const key = `${source.id}:${index}:${receipt?.id ?? ""}:${row ?? ""}`;
   if (pendingClicks.has(key)) return;
   pendingClicks.add(key);
   try {
+    if (!receipt && !targets.length) {
+      targets = await chooseTemplateRecipients(source);
+      if (!targets) ui.notifications.warn('Выделите на карте токен, которому нужно применить урон.');
+      if (!targets?.length) return;
+    }
+    if (!await ownsTargets(game.user, source, receipt, row, targets)) {
+      ui.notifications.warn('У вас нет прав владельца выбранной цели.');
+      return;
+    }
     const id = foundry.utils.randomID();
     const command = { source: source.id, index, mode, amount: amount ?? null, receipt: receipt?.id ?? null, row, targets,
       revision: receipt ? flag(receipt, "damageReceipt").revision : null };
@@ -217,7 +244,9 @@ export async function processRequest(request) {
       if (!record || record.source !== source.id || record.index !== command.index) throw new Error("Неверная ссылка на атаку.");
       if (record.revision !== command.revision) throw new Error("Это списание уже изменилось. Используйте обновлённое сообщение.");
       if (!Number.isInteger(command.row) || !record.rows[command.row]) throw new Error("Цель не найдена.");
-      const actor = await fromUuid(record.rows[command.row].actorUuid);
+      const target = record.rows[command.row];
+      const token = await fromUuid(target.uuid);
+      const actor = token?.actor?.uuid === target.actorUuid ? token.actor : null;
       if (!receipt.user?.isGM && !owns(receipt.user, actor)) throw new Error('Автор уведомления не владеет этой целью.');
       // A player cannot edit a GM-authored message while the GM is offline.
       // Publish the replacement as a new own message; the actor marker makes
@@ -246,10 +275,11 @@ export async function processRequest(request) {
     for (const i of indices) {
       const row = record.rows[i];
       try {
-        const actor = row.actorUuid ? await fromUuid(row.actorUuid) : null;
+        const token = row.actorUuid && await fromUuid(row.uuid);
+        const actor = token?.actor?.uuid === row.actorUuid ? token.actor : null;
         if (!actor) throw new Error("Цель больше не существует; её ОЗ не изменены.");
         if (!owns(user, actor)) { row.pending = true; row.error = 'Ожидает ГМ или владельца этого актёра.'; continue; }
-        if (row.pending) { row.before = health(actor); row.after = health(actor); row.traits = actorDefenses(actor); }
+        if (!command.receipt || row.pending) { row.before = health(actor); row.after = health(actor); row.traits = actorDefenses(actor); }
         const config = game.settings.get("pf1", "healthConfig");
         if (config?.variants?.[actor.type === "character" ? "pc" : "npc"]?.useWoundsAndVigor) throw new Error("Вариант ран и бодрости требует штатного расчёта PF1; ОЗ не изменены.");
         if (!sameHealth(health(actor), row.after)) throw new Error("ОЗ уже изменились после этого списания. Автоматическая замена отменена, чтобы сохранить последующее лечение или урон.");
@@ -276,6 +306,7 @@ export async function processRequest(request) {
       else await storage.setFlag(MODULE, `damagePending.${storageKey}`, record);
         if (!canProcess(user) || !owns(user, actor) || !sameHealth(health(actor), row.after)) throw new Error("ОЗ, права или активный мастер изменились во время расчёта. Это списание не выполнено.");
         await actor.update({ ...healthUpdate(after), [`flags.${MODULE}.lastDamageReceipt`]: { id: record.applicationId ?? receipt?.id ?? request.id, revision: record.revision + 1 } });
+        if (!sameHealth(health(token.actor), after)) throw new Error("Итоговые ОЗ цели отличаются от расчёта. Проверьте лист перед повторным списанием.");
         row.after = after; row.result = result; row.error = null; row.mode = mode; row.pending = false;
         row.appliedRevision = record.revision + 1;
         if (["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode)) row.basis = "critical";
@@ -298,8 +329,25 @@ export async function processRequest(request) {
   }
 }
 export function queueDamageRequest(request) {
-  const result = workQueue.catch(console.error).then(() => processRequest(request));
-  workQueue = result; return result;
+  const command = flag(request, "damageRequest");
+  if (!command) return Promise.resolve();
+  const source = game.messages.get(command.source);
+  const receipt = command.receipt && flag(game.messages.get(command.receipt), "damageReceipt");
+  const targets = receipt ? [receipt.rows?.[command.row]?.uuid] : flag(source, "templateWorkflow")
+    ? flag(source, "damageSnapshot")?.targets : command.targets;
+  const keys = new Set(["source:" + command.source]);
+  if (!game.user.isGM) keys.add("writer:" + game.user.id);
+  for (const uuid of Array.isArray(targets) ? targets : []) {
+    if (typeof uuid !== "string") continue;
+    const actor = globalThis.fromUuidSync?.(uuid, {strict: false})?.actor;
+    keys.add(actor?.uuid ?? uuid);
+  }
+  const prior = [...keys].map(key => damageJobs.get(key)).filter(Boolean);
+  const result = Promise.allSettled(prior).then(() => processRequest(request)).finally(() => {
+    for (const key of keys) if (damageJobs.get(key) === result) damageJobs.delete(key);
+  });
+  for (const key of keys) damageJobs.set(key, result);
+  return result;
 }
 Hooks.on('updateUser', (document, change, options, userId) => {
   if (game.system.id !== 'pf1' || gm()?.id !== game.user.id || document.id !== userId) return;

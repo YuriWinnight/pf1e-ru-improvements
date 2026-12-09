@@ -1,0 +1,6 @@
+vosk-browser 0.0.8 — Ciaran O'Reilly and contributors.
+https://github.com/ccoreilly/vosk-browser
+Vosk API and vosk-model-small-ru-0.22 — Alpha Cephei and contributors.
+https://alphacephei.com/vosk/models
+Redistributed under Apache License 2.0 (LICENSE.txt).
+The Russian model is repackaged as a gzip-compressed tar archive for vosk-browser.

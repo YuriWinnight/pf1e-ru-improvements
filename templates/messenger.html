@@ -1,0 +1,60 @@
+<section class="pf1ru-inbox">
+    <header class="mail-heading"><div class="mail-nav-heading"><b>Диалоги</b><button type="button" data-act="contacts" aria-controls="pf1ru-mail-people" aria-label="Список диалогов"><i class="fas fa-chevron-left" aria-hidden="true"></i></button></div><strong data-peer></strong>
+      <div class="mail-navigation mail-picker">
+        <button type="button" class="mail-menu-toggle" data-act="navigation" title="Меню переписки" aria-label="Меню переписки" aria-expanded="false"><i class="fas fa-bars"></i></button>
+        <div class="mail-navigation-body" data-section="chat">
+          <div class="mail-sections" role="group" aria-label="Разделы меню">
+            <button type="button" data-section="chat" aria-label="Переписка" title="Переписка" aria-pressed="true"><i class="fas fa-comments"></i></button>
+            <button type="button" data-section="audio" aria-label="Уведомления и настройки" title="Уведомления и настройки" aria-pressed="false"><i class="fas fa-cog"></i></button>
+            <button type="button" data-section="manage" aria-label="Управление перепиской" title="Управление перепиской" aria-pressed="false"><i class="fas fa-folder"></i></button>
+          </div>
+          <div class="mail-menu-page" data-page="chat">
+      <button data-act="search" title="Поиск по переписке" aria-label="Поиск по переписке" aria-expanded="false"><i class="fas fa-search"></i><span class="mail-menu-label">Поиск</span></button>
+      <div class="mail-picker"><button data-act="filters" title="Фильтр сообщений и вложений" aria-label="Фильтр сообщений и вложений" aria-expanded="false"><i class="fas fa-filter"></i><span class="mail-menu-label">Фильтры</span></button>
+        <div class="mail-choices mail-filters" hidden>
+          <button data-filter="">Все сообщения</button><button data-filter="pin">Закреплённые</button><button data-filter="allFiles">Все вложения</button>
+          <button data-filter="image">Изображения</button><button data-filter="audio">Аудио</button><button data-filter="video">Видео</button><button data-filter="file">Документы и другие файлы</button>
+        </div>
+      </div>
+          </div><div class="mail-menu-page" data-page="audio">
+      <button data-mute data-act="mute" title="Заглушить собеседника"><i class="fas fa-bell"></i><span class="mail-menu-label">Заглушить собеседника</span></button>
+      <button data-act="muteAll" title="Заглушить всех" aria-label="Заглушить всех" aria-pressed="false"><i class="fas fa-volume-mute"></i><span class="mail-menu-label">Заглушить всех</span></button>
+      <button data-sound data-act="sound" title="Настройки мессенджера"><i class="fas fa-sliders-h"></i><span class="mail-menu-label">Настройки</span></button>
+          </div><div class="mail-menu-page" data-page="manage">
+      <button data-act="clear" title="Удалить переписку"><i class="fas fa-trash"></i><span class="mail-menu-label">Удалить переписку</span></button>
+          </div>
+        </div>
+      </div>
+    </header>
+  <div class="mail-layout">
+    <aside class="mail-people" id="pf1ru-mail-people">
+      <input type="search" name="findContact" placeholder="Найти собеседника" aria-label="Найти собеседника">
+      <nav data-people aria-label="Собеседники"></nav><div data-audit hidden></div>
+    </aside>
+  <main class="mail-main">
+    <div class="pf1ru-sound-settings" hidden>
+      <label>Оформление <select name="theme"><option value="classic">Стандартное</option><option value="sao">SAO</option></select></label>
+      <label>Закруглённые углы чата <input type="checkbox" name="roundedCorners"></label>
+      <label>Громкость <input type="range" min="0" max="100" step="5" name="volume"><output></output></label>
+      <label>Сигнал <select name="tone"></select></label>
+      <label>Микрофон <select name="microphone" aria-label="Микрофон"></select><button type="button" data-act="microphones" title="Получить список микрофонов" aria-label="Получить список микрофонов"><i class="fas fa-sync"></i></button></label>
+    </div>
+    <div class="mail-filter" hidden><input type="search" name="findMessage" placeholder="Поиск по переписке" aria-label="Поиск по переписке">
+    </div>
+    <ol class="pf1ru-conversation" aria-label="Переписка"></ol>
+    <form class="pf1ru-compose"><div class="mail-context" hidden><span></span><button type="button" data-act="cancelContext" title="Отменить"><i class="fas fa-times"></i></button></div>
+      <textarea name="body" rows="2" maxlength="8000" aria-label="Сообщение" placeholder="Написать сообщение…"></textarea>
+      <div class="mail-recording" hidden><span role="status"></span><button type="button" data-act="cancelVoice">Отменить запись</button></div>
+      <div class="mail-compose-tools"><div class="mail-picker mail-identity">
+        <button type="button" data-act="persona" title="Отправить от лица" aria-label="Отправить от лица" aria-expanded="false"></button>
+        <div class="mail-choices mail-personas" hidden></div></div>
+        <input type="file" name="attachment" hidden><button type="button" data-act="attach" title="Прикрепить файл"><i class="fas fa-paperclip"></i></button>
+        <button type="button" data-act="voice" aria-label="Записать голосовое сообщение" title="Записать голосовое сообщение"><i class="fas fa-microphone"></i></button>
+        <button type="button" data-act="emoji" title="Эмодзи"><i class="far fa-smile"></i></button>
+        <button type="submit" title="Отправить"><i class="fas fa-paper-plane"></i></button></div>
+      <div class="mail-emoji" hidden></div>
+    </form>
+  </main>
+  </div>
+  <div class="mail-choices mail-action-menu" aria-label="Действия с сообщением" hidden></div>
+</section>
