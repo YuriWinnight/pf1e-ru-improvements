@@ -35,13 +35,17 @@
     <div class="pf1ru-sound-settings" hidden>
       <label>Оформление <select name="theme"><option value="classic">Стандартное</option><option value="sao">SAO</option></select></label>
       <label>Закруглённые углы чата <input type="checkbox" name="roundedCorners"></label>
+      <label>Ручка изменения размера <select name="resizeSide"><option value="left">Слева</option><option value="right">Справа</option></select></label>
       <label>Громкость <input type="range" min="0" max="100" step="5" name="volume"><output></output></label>
       <label>Сигнал <select name="tone"></select></label>
       <label>Микрофон <select name="microphone" aria-label="Микрофон"></select><button type="button" data-act="microphones" title="Получить список микрофонов" aria-label="Получить список микрофонов"><i class="fas fa-sync"></i></button></label>
     </div>
     <div class="mail-filter" hidden><input type="search" name="findMessage" placeholder="Поиск по переписке" aria-label="Поиск по переписке">
     </div>
-    <ol class="pf1ru-conversation" aria-label="Переписка"></ol>
+    <div class="mail-history">
+      <ol class="pf1ru-conversation" aria-label="Переписка"></ol>
+      <button type="button" class="mail-to-bottom" data-act="bottom" title="К последнему сообщению" aria-label="К последнему сообщению" hidden><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
+    </div>
     <form class="pf1ru-compose"><div class="mail-context" hidden><span></span><button type="button" data-act="cancelContext" title="Отменить"><i class="fas fa-times"></i></button></div>
       <textarea name="body" rows="2" maxlength="8000" aria-label="Сообщение" placeholder="Написать сообщение…"></textarea>
       <div class="mail-recording" hidden><span role="status"></span><button type="button" data-act="cancelVoice">Отменить запись</button></div>

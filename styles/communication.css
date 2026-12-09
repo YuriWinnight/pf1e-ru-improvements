@@ -39,6 +39,7 @@
 #pf1ru-messenger .window-content {padding:0;overflow:hidden;}
 #pf1ru-messenger {--mail-corner:0px;border-radius:var(--mail-corner);overflow:hidden;}
 #pf1ru-messenger.mail-rounded {--mail-corner:10px;}
+#pf1ru-messenger.minimized {min-width:0!important;min-height:0!important;width:200px!important;height:var(--mail-folded-height,31px)!important;}
 .pf1ru-inbox {--ink:#29352f;--accent:#365e51;position:relative;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;color:var(--ink);container-type:inline-size;}
 .mail-layout {display:flex;flex:1;min-height:0;}
 #pf1ru-messenger:has(.mail-people:not([hidden])) {min-width:min(100vw,calc(200px + min(215px,30vw)));}
@@ -55,6 +56,13 @@
 .mail-avatar {flex:none;width:30px;height:30px;object-fit:cover;object-position:center top;border:1.5px solid;border-radius:50%;}
 .mail-people [data-audit] {border-top:1px solid #9a998c;padding:9px 0;margin-top:12px;}
 .mail-main {display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;}
+.mail-history {position:relative;display:flex;flex-direction:column;flex:1;min-height:0;}
+.pf1ru-inbox .mail-to-bottom {position:absolute;right:14px;bottom:8px;width:32px;height:32px;display:grid;place-items:center;padding:0;margin:0;border:0;border-radius:50%;background:var(--accent);color:white;box-shadow:0 2px 6px #0004;}
+#pf1ru-messenger:not(.minimized) .window-resizable-handle {display:grid;place-items:center;box-sizing:border-box;width:28px;height:28px;right:4px;bottom:4px;padding:0;border-radius:5px;line-height:1;cursor:nwse-resize;touch-action:none;}
+#pf1ru-messenger[data-resize-side=left]:not(.minimized) .window-resizable-handle {left:4px;right:auto;cursor:nesw-resize;}
+#pf1ru-messenger[data-resize-side=left] .window-resizable-handle i {transform:rotate(-45deg);}
+#pf1ru-messenger[data-resize-side=left] .mail-compose-tools {padding-right:0;}
+#pf1ru-messenger[data-resize-side=left]:has(.mail-people[hidden]) .mail-compose-tools {padding-left:28px;}
 .mail-heading,.mail-filter,.mail-compose-tools,.mail-context,.pf1ru-sound-settings label {display:flex;align-items:center;gap:6px;}
 .mail-heading {padding:6px 10px;border-bottom:1px solid #969a8c70;}
 .mail-heading strong {flex:1;min-width:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -72,6 +80,9 @@
 .mail-bubble {--bubble-bg:#ffffff65;position:relative;min-width:0;padding:7px 10px;border:1px solid #858a792d;border-radius:var(--mail-corner);background:var(--bubble-bg);user-select:text;cursor:text;}
 .own .mail-bubble {--bubble-bg:#d0dfd4;border-color:#95ab9a;}
 .group-end .mail-bubble::before {content:"";position:absolute;bottom:6px;right:100%;width:7px;height:9px;background:var(--bubble-bg);clip-path:polygon(100% 0,100% 100%,0 100%);}
+.incoming .mail-bubble {--bubble-bg:#f8f7f1;--incoming-outline:#989d91;border-color:var(--incoming-outline);}
+.group-end.incoming .mail-bubble::before {background:var(--incoming-outline);right:100%;width:8px;height:10px;bottom:7px;}
+.group-end.incoming .mail-bubble::after {content:"";position:absolute;right:calc(100% - 1px);bottom:8px;width:7px;height:8px;clip-path:polygon(100% 0,100% 100%,0 100%);background:var(--bubble-bg);}
 .group-end.own .mail-bubble::before,.group-end.own .mail-bubble::after {content:"";position:absolute;left:100%;right:auto;bottom:7px;width:8px;height:10px;transform:none;clip-path:polygon(0 0,100% 100%,0 100%);background:#95ab9a;}
 .group-end.own .mail-bubble::after {left:calc(100% - 1px);bottom:8px;width:7px;height:8px;background:var(--bubble-bg);}
 .pf1ru-conversation .grouped .mail-avatar {visibility:hidden;}
@@ -106,7 +117,7 @@
 .mail-reactions button[aria-pressed=true] {border-color:#426f60;background:#92b9a75c;}
 .pf1ru-compose {position:relative;padding:7px 10px;}
 .pf1ru-compose textarea {display:block;width:100%;font:inherit;resize:none;margin:4px 0;}
-.mail-compose-tools {padding-right:18px;}
+.mail-compose-tools {padding-right:28px;}
 .mail-identity {position:relative;flex:0 1 auto;min-width:0;max-width:65%;margin-right:auto;}
 .mail-compose-tools [data-act=persona] {display:flex;align-items:center;gap:6px;width:100%;padding:0 5px;}
 .mail-identity [data-act=persona] span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
@@ -182,6 +193,7 @@
 [data-theme=sao] .mail-menu-page button:is(:hover,:focus-visible,[aria-expanded=true],[aria-pressed=true]) {background:#efb124;color:#28261f;text-shadow:none;}
 [data-theme=sao] .mail-menu-page button i {display:grid;place-items:center;flex:none;border-radius:50%;width:21px;height:21px;background:#575a5c;color:white;font-size:11px;}
 [data-theme=sao] .mail-bubble {--bubble-bg:#f9fafb;border-color:#abb1b5;box-shadow:0 2px 3px #28343d18;}
+[data-theme=sao] .incoming .mail-bubble {--incoming-outline:#949da4;border-color:var(--incoming-outline);}
 [data-theme=sao] .own .mail-bubble {--bubble-bg:#fff8e9;border-color:#c6ab70;}
 [data-theme=sao] .group-end.own .mail-bubble::before {background:#c6ab70;}
 [data-theme=sao] .pf1ru-compose {background:#e6ebed;border-top:1px solid #adb4b7;}

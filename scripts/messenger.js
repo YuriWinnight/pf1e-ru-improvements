@@ -140,10 +140,15 @@ function launcher() {
   button.className = "app";
   button.innerHTML = '<i class="fas fa-envelope"></i><span hidden></span>';
   dragLauncher(button,state,save,()=>setting("mailIconLock"));
-  button.onclick = () => {
+  button.onclick = async () => {
     app ??= new Messenger();
-    if (app.rendered) { app.maximize().then(() => { app.bringToTop(); refresh(); }); }
-    else app.render(true);
+    if(app.closePromise)await app.closePromise;
+    if(app.rendered && !app._minimized){await app.close();return;}
+    if(app.rendered){await app.maximize();app.bringToTop();}
+    else {
+      app.reopenView=state.windowView?.peer===(auditId || state.contact)?state.windowView:null;
+      app.render(true,{...state.windowBounds});
+    }
     deliver();
   };
   document.body.append(button);
@@ -180,10 +185,65 @@ class Messenger extends Application {
       template:"modules/"+MODULE+"/templates/messenger.html",width:Math.min(innerWidth-16,740)-(state?.contactsCollapsed?Math.min(215,innerWidth*.3):0),height:Math.min(innerHeight-32,530),resizable:true});
   }
   get root() { return this.element?.[0]?.querySelector(".pf1ru-inbox") ?? this.element?.[0]; }
+  windowBounds(){
+    const frame=this.element?.[0];
+    if(!frame?.isConnected)return null;
+    const style=getComputedStyle(frame);
+    return {left:parseFloat(style.left),top:parseFloat(style.top),width:frame.offsetWidth,height:frame.offsetHeight};
+  }
+  readingPosition(){
+    const list=this.root?.querySelector("ol");
+    if(!list?.dataset.peer)return null;
+    const top=list.getBoundingClientRect().top;
+    const first=[...list.children].find(el=>el.dataset.key && el.getBoundingClientRect().bottom>top);
+    return {peer:list.dataset.peer,key:first?.dataset.key,offset:first?first.getBoundingClientRect().top-top:0,
+      scroll:list.scrollTop,query:this.root.querySelector('[name="findMessage"]').value,filter:this.filter || ""};
+  }
+  restoreReadingPosition(view){
+    const list=this.root.querySelector("ol");
+    if(!view || list.dataset.peer!==view.peer)return;
+    const first=[...list.children].find(el=>view.key && el.dataset.key===view.key);
+    list.scrollTop=first?list.scrollTop+first.getBoundingClientRect().top-list.getBoundingClientRect().top-view.offset:view.scroll;
+  }
+  async minimize(){
+    if(!this.rendered || this._minimized!==false)return;
+    const frame=this.element[0];
+    this.foldedView={bounds:this.windowBounds(),reading:this.readingPosition()};
+    frame.style.setProperty("--mail-folded-height",frame.querySelector(".window-header").offsetHeight+1+"px");
+    this._minimized=true;
+    frame.classList.add("minimized");
+  }
+  async maximize(){
+    if(!this._minimized || !this.foldedView)return;
+    const view=this.foldedView,frame=this.element[0];
+    // Restore layout and reading position in one task, before the next browser paint.
+    frame.classList.remove("minimized");
+    this._minimized=false;
+    this.setPosition({...this.position,width:view.bounds.width,height:view.bounds.height});
+    this.restoreReadingPosition(view.reading);
+    this.foldedView=null;
+    this.syncBottomButton();
+    this.observeRead();
+  }
+  syncBottomButton(){
+    const list=this.root?.querySelector("ol");
+    if(list)this.root.querySelector("[data-act=bottom]").hidden=list.scrollHeight-list.clientHeight-list.scrollTop<=3;
+  }
   async close(options) {
+    if(this.closePromise)return this.closePromise;
+    const bounds=this.windowBounds();
+    if(bounds && this.foldedView)Object.assign(bounds,{width:this.foldedView.bounds.width,height:this.foldedView.bounds.height});
+    if(bounds){
+      state.windowBounds=bounds;
+      state.windowView=this.foldedView?this.foldedView.reading:this.readingPosition() ?? state.windowView;
+      save();
+    }
+    this.foldedView=null;
+    this.historyResize?.disconnect();
     this.cancelVoice();
     this.observer?.disconnect(); this.events?.abort(); clearMedia(); this.entries=null; this.filter="";this.localWords?.clear();
-    return super.close(options);
+    this.closePromise=super.close(options);
+    try {await this.closePromise;} finally {this.closePromise=null;}
   }
   switchTo(id, audit=false) {
     if (audit && !auditEnabled()) return;
@@ -230,7 +290,7 @@ class Messenger extends Application {
     refresh();
   }
   observeRead() {
-    if (!viewIsOpen() || auditId || !this.entries) return;
+    if (this.foldedView || !viewIsOpen() || auditId || !this.entries) return;
     const list=this.root.querySelector("ol"), rect=list.getBoundingClientRect();
     if (!rect.height || !rect.width) return;
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 3;
@@ -274,6 +334,31 @@ class Messenger extends Application {
     this.setPosition({width:next,left:Math.max(0,right-next*scale)});
     save();
   }
+  bindLeftResize(frame){
+    const handle=frame.querySelector(".window-resizable-handle");
+    if(!handle)return;
+    const options={signal:this.events.signal};
+    let drag;
+    handle.addEventListener("pointerdown",e=>{
+      if(setting("mailResizeSide")!=="left" || e.button!==0 || !e.isPrimary || this._minimized)return;
+      e.preventDefault();e.stopImmediatePropagation();
+      const bounds=this.windowBounds();
+      drag={...bounds,x:e.clientX,y:e.clientY,id:e.pointerId,scale:this.position?.scale || 1};
+      handle.setPointerCapture(e.pointerId);
+      this.bringToTop();
+    },{...options,capture:true});
+    handle.addEventListener("pointermove",e=>{
+      if(!drag || e.pointerId!==drag.id)return;
+      const right=drag.left+drag.width*drag.scale;
+      const width=Math.min(right/drag.scale,drag.width+(drag.x-e.clientX)/drag.scale);
+      const height=Math.min((innerHeight-drag.top)/drag.scale,drag.height+(e.clientY-drag.y)/drag.scale);
+      this.setPosition({width:Math.max(1,width),height:Math.max(1,height)});
+      this.setPosition({left:right-frame.offsetWidth*drag.scale,top:drag.top});
+    },options);
+    handle.addEventListener("lostpointercapture",e=>{
+      if(drag?.id===e.pointerId){drag=null;this._onResize(e);}
+    },options);
+  }
   dismissMenus() {
     this.root.querySelector(".mail-navigation").classList.remove("open");
     for (const menu of this.root.querySelectorAll(".mail-choices")) menu.hidden=true;
@@ -309,11 +394,26 @@ class Messenger extends Application {
     input("tone").innerHTML=Object.entries(tones).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join("");
     this.events?.abort();
     this.events=new AbortController();
+    if(this.reopenView){
+      this.filter=this.reopenView.filter || "";
+      input("findMessage").value=this.reopenView.query || "";
+      const search=Boolean(input("findMessage").value);
+      input("findMessage").parentElement.hidden=!search;
+      root.querySelector('[data-act="search"]').setAttribute("aria-expanded",String(search));
+    }
+    this.syncContacts();
+    this.bindLeftResize(this.element[0]);
+    this.historyResize?.disconnect();
+    this.historyResize=new ResizeObserver(()=>this.syncBottomButton());
+    this.historyResize.observe(root.querySelector("ol"));
+    // Attachment previews can grow after the list itself has reached its final height.
+    root.querySelector("ol").addEventListener("load",()=>this.syncBottomButton(),true);
     const microphones=access=>listMicrophones(input("microphone"),setting("mailMicrophone"),access);
     input("microphone").onchange=e=>{this.cancelVoice();return game.settings.set(MODULE,"mailMicrophone",e.target.value);};
     navigator.mediaDevices?.addEventListener?.("devicechange",()=>{if(!root.querySelector(".pf1ru-sound-settings").hidden)run(()=>microphones(false));},{signal:this.events.signal});
     input("theme").onchange=e=>game.settings.set(MODULE,"mailTheme",e.target.value);
     input("roundedCorners").onchange=e=>game.settings.set(MODULE,"mailRoundedCorners",e.target.checked);
+    input("resizeSide").onchange=e=>game.settings.set(MODULE,"mailResizeSide",e.target.value);
     input("findContact").oninput=input("findMessage").oninput=refresh;
     body.oninput=()=>{state.drafts[state.contact]=body.value;save();};
     input("volume").oninput=e=>root.querySelector("output").value=e.target.value+"%";
@@ -360,7 +460,7 @@ class Messenger extends Application {
       if(!row?.page || auditId)return;
       e.preventDefault();const box=li.getBoundingClientRect();this.openActions(row,box.left,box.top);
     });
-    root.querySelector("ol").addEventListener("scroll",()=>this.observeRead(),{passive:true});
+    root.querySelector("ol").addEventListener("scroll",()=>{this.syncBottomButton();this.observeRead();},{passive:true});
     root.addEventListener("pointerup",()=>requestAnimationFrame(()=>this.observeRead()));
     root.addEventListener("click",e=>{
       const btn=e.target.closest("button");if(!btn)return;
@@ -483,6 +583,7 @@ class Messenger extends Application {
   }
   async command(type,row,button) {
     const root=this.root,peer=state.contact, control=n=>root.querySelector(n);
+    if(type==="bottom"){const list=control("ol");list.scrollTop=list.scrollHeight;this.syncBottomButton();this.observeRead();return;}
     const navigation=control(".mail-navigation");
     if(type==="navigation"){
       const open=!navigation.classList.contains("open");
@@ -625,6 +726,8 @@ class Messenger extends Application {
     const rounded=setting("mailRoundedCorners");
     q('[name="roundedCorners"]').checked=rounded;
     root.closest("#pf1ru-messenger")?.classList.toggle("mail-rounded",rounded);
+    q('[name="resizeSide"]').value=setting("mailResizeSide");
+    this.element[0].dataset.resizeSide=setting("mailResizeSide");
     const actorChoices=[{id:"",name:"Игрок · "+game.user.name,img:game.user.avatar},...this.actors()];
     const selected=actorChoices.find(a=>a.id===state.asActor) ?? actorChoices[0];
     const identityLabel=a=>avatar(a.img,game.user.color?.toString())+'<span>'+esc(a.name)+'</span>';
@@ -658,7 +761,7 @@ class Messenger extends Application {
     const list=items.filter(m=>(!query || [m.body,m.quote,m.attachment?.name].some(v=>v?.toLowerCase().includes(query))) &&
       (!filter || (filter==="pin"?m.pinned:m.attachment&&(filter==="allFiles"||category(m.attachment)===filter))));
     const history=q("ol"), changed=history.dataset.peer!==(auditId||peer);
-    const atBottom=changed || history.scrollHeight-history.scrollTop-history.clientHeight<25;
+    const atBottom=changed || history.scrollHeight-history.scrollTop-history.clientHeight<=1;
     if(changed){clearMedia();history.replaceChildren();this.observer?.disconnect();}
     history.dataset.peer=auditId||peer;
     const keep=new Set(list.map(m=>m.key));
@@ -686,7 +789,10 @@ class Messenger extends Application {
       if(transcriber){transcriber.disabled=this.transcribing===m.key;transcriber.textContent=transcriber.disabled?"Расшифровка…":"Расшифровать";}
     }
     if(!list.length&&!history.children.length){const empty=document.createElement("li");empty.className="empty";empty.textContent=query||filter?"Совпадений нет":peer?"Переписка пока пуста":"В мире нет других пользователей";history.append(empty);}
-    if(atBottom)history.scrollTop=history.scrollHeight;
+    if(this.reopenView && this.reopenView.peer===history.dataset.peer)this.restoreReadingPosition(this.reopenView);
+    else if(atBottom && !this.foldedView)history.scrollTop=history.scrollHeight;
+    this.reopenView=null;
+    this.syncBottomButton();
     requestAnimationFrame(()=>this.observeRead());
   }
 }
@@ -695,6 +801,7 @@ Hooks.once("init", () => {
   const personal = {scope:"client", config:true, onChange:refresh};
   game.settings.register(MODULE,"mailTheme",{...personal,name:"Оформление мессенджера",type:String,choices:{classic:"Стандартное",sao:"SAO"},default:"classic"});
   game.settings.register(MODULE,"mailRoundedCorners",{...personal,name:"Закруглённые углы чата",hint:"Скругляет углы окна личных сообщений и самих сообщений.",type:Boolean,default:true});
+  game.settings.register(MODULE,"mailResizeSide",{...personal,name:"Ручка изменения размера мессенджера",type:String,choices:{left:"Слева",right:"Справа"},default:"left"});
   game.settings.register(MODULE,"mailMicrophone",{...personal,config:false,type:String,default:"default",name:"Микрофон мессенджера"});
   game.settings.register(MODULE,"mailIconSize",{...personal,name:"Размер конверта (пиксели)",type:Number,range:{min:32,max:96,step:2},default:52});
   game.settings.register(MODULE,"mailIconLock",{...personal,name:"Закрепить конверт на экране",hint:"Снимите галочку для перемещения конверта мышью.",type:Boolean,default:false});
