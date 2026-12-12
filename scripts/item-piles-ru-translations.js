@@ -1,9 +1,43 @@
 // Item Piles 2.8.16 only. Shared Foundry/PF1 localization keys are deliberately absent.
 const groups = {
-  "ContextMenu": { ShowToPlayers: "Показать игрокам" },
+  "ContextMenu": { ShowToPlayers: "Показать игрокам", RequestTrade: "Предложить обмен" },
+  "Trade": {
+    GMAddCurrency: "Добавить валюту (Режим ГМ-а)",
+    Title: "Item Piles: Обмен", Accept: "Подтвердить",
+    Private: "Сделать обмен приватным",
+    PrivateExplanation: "Сообщения об обмене не будут публиковаться в чате, а другие пользователи не смогут наблюдать за ним",
+    Between: "Обмен между персонажами {actor_1} и {actor_2}",
+    DragDrop: "Перетащите сюда предметы, чтобы начать обмен"
+  },
+  "Trade.NoActiveUsers": {
+    Title: "Item Piles: Нет активных пользователей",
+    Content: "Активные пользователи отсутствуют, поэтому вам не с кем обмениваться."
+  },
+  "Trade.Prompt": {
+    PickToken: "Выбрать выделенный токен",
+    DropActor: "Возьмите и перетащите актёра сюда",
+    Title: "Item Piles: Запрос на обмен",
+    User: "Выберите пользователя, с которым хотите обменяться:",
+    PickedActor: "Персонаж, за которого вы совершаете обмен:",
+    PickActor: "Выберите персонажа, за которого вы совершаете обмен:",
+    Label: "Отправить запрос на обмен"
+  },
+  "Trade.OngoingRequest": {
+    Content: "Ожидание ответа от пользователя {user_name}…", Label: "Отменить запрос на обмен"
+  },
+  "Trade.AddCurrency": {
+    Title: "Добавление валюты", Content: "Добавьте валюту к текущему обмену с персонажем {trader_actor_name}",
+    Label: "Утвердить сумму"
+  },
+  "Chat": {
+    TradeStarted: "{party_1} и {party_2} начали обмен.",
+    TradeStartedButton: "Нажмите кнопку ниже, чтобы наблюдать за обменом:",
+    TradeSpectate: "Наблюдать за обменом", SpectateDisabled: "Обмен завершён",
+    TradeComplete: "{party_1} и {party_2} завершили обмен."
+  },
   "HeaderButtons": { ShowToPlayers: "Показать игрокам" },
   "Types": { merchant: "Торговец", container: "Контейнер", vault: "Тайник" },
-  "Inspect": { OpenSheet: "Открыть лист" },
+  "Inspect": { OpenSheet: "Открыть лист", AddCurrency: "Добавить валюту" },
   "HUD": { Configure: "Настроить объект" },
   "Dialogs.TextEditor": { Title: "Редактор текста" },
   "Dialogs.ClearMerchantLog": {
@@ -12,6 +46,7 @@ const groups = {
   },
   "Applications.ItemPileConfig": { Update: "Обновить Item Pile" },
   "Merchant": {
+    BuyServices: "Приобретение услуг",
     Buy: "Купить", Sell: "Продать", SellItems: "Продажа предметов", ItemFree: "Бесплатно",
     ShoppingAs: "Вы закупаетесь как {actorName}",
     Title: "Торговец: {actor_name}", BuyItems: "Покупка товаров", PopulateItems: "Пополнение ассортимента",

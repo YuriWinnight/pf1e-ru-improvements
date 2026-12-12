@@ -831,6 +831,7 @@ const RU_OVERRIDES = {
   "PF1.CreateItemWandOf": "Жезл {name}",
   "PF1.CreateItemScrollOf": "Свиток {name}",
   "PF1.CreateItemPotionOf": "Зелье {name}",
+  "PF1.Drink": "Использовать",
   "PF1.WeaponDetails": "Подробности оружия",
   "PF1.Resizing": "Подогнать",
   "PF1.BaseTypes.Label": "Тип снаряжения",

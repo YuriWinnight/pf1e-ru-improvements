@@ -205,6 +205,29 @@ function onRender(app, html) {
 const observerOptions = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "data-fast-tooltip"] };
 for (const hook of ["init", "i18nInit", "setup", "ready"]) Hooks.once(hook, applyTranslations);
 Hooks.on("renderApplication", onRender);
+Hooks.on("renderChatMessage", (_message, html) => {
+  if (!enabled()) return;
+  for (const card of (html[0] ?? html).querySelectorAll(".item-piles-chat-card")) {
+    if (!card.querySelector(".fa-handshake")) continue;
+    const title = card.querySelector(".item-piles-chat-card-title");
+    const names = [...(title?.querySelectorAll("img[data-fast-tooltip]") ?? [])].map(img => img.dataset.fastTooltip);
+    const summary = title?.querySelector("p:last-child");
+    if (names.length === 2 && summary && !summary.childElementCount) {
+      for (const [verb, translation] of [["started","начали"],["completed","завершили"]]) {
+        if (summary.textContent.trim() === names.join(" and ")+" "+verb+" a trade.")
+          summary.textContent = names.join(" и ")+" "+translation+" обмен.";
+      }
+    }
+    const button = card.querySelector(".item-piles-specate-trade");
+    if (button?.textContent.trim() === "Trade Concluded") button.textContent = ITEM_PILES_RU["ITEM-PILES.Chat.SpectateDisabled"];
+    for (const line of card.querySelectorAll(":scope > p, :scope > details > p")) {
+      if (line.textContent.trim() === "Click the button below to spectate:") line.textContent = ITEM_PILES_RU["ITEM-PILES.Chat.TradeStartedButton"];
+      if (!line.childElementCount && / (?:received|получил):\s*$/.test(line.textContent)) {
+        line.textContent = line.textContent.replace(/ (?:received|получил):\s*$/, " получил(а):");
+      }
+    }
+  }
+});
 Hooks.on("closeApplication", app => {
   observers.get(app)?.observer.disconnect();
   observers.delete(app);

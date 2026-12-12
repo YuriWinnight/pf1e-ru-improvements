@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="white">
+  <defs>
+    <path id="spike" d="M54 31q7-6 5-17C49 14 48 3 57 3h14c9 0 8 11-2 11q-2 11 5 17Z"/>
+  </defs>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink">
+    <use xlink:href="#spike"/>
+    <use xlink:href="#spike" transform="rotate(45 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(90 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(135 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(180 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(225 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(270 64 64)"/>
+    <use xlink:href="#spike" transform="rotate(315 64 64)"/>
+  </g>
+  <path fill-rule="evenodd" d="M64 25a39 39 0 1 1 0 78 39 39 0 1 1 0-78Z
+    M51 39a12 12 0 1 1 0 24 12 12 0 1 1 0-24Z
+    M79 47a7 7 0 1 1 0 14 7 7 0 1 1 0-14Z
+    M74 68a11 11 0 1 1 0 22 11 11 0 1 1 0-22Z
+    M47 71a6 6 0 1 1 0 12 6 6 0 1 1 0-12Z"/>
+</svg>

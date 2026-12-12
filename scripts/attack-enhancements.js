@@ -33,11 +33,34 @@ export function actionEnhancement(wrapped) {
 Hooks.on('renderItemActionSheet', (app, html) => {
   const action = app.action;
   const item = action?.item;
+  const root = html[0] ?? html;
+  if (!game.user?.isGM && item?.system?.identified === false) {
+    // Cover an editor already open when the GM changes identification.
+    app.options.submitOnClose = false;
+    const form = root.matches("form") ? root : root.querySelector("form");
+    if (form) {
+      form.inert = true;
+      form.textContent = "Действия можно редактировать после опознания предмета.";
+    }
+    return;
+  }
+  if (["weapon","attack"].includes(item?.type)) {
+    const status = root.querySelector('input[name="nonlethal"]')?.closest(".form-group");
+    if (status && !status.querySelector('[name="pf1ruHalfDamage"]')) {
+      const label = document.createElement("label");
+      label.className = "checkbox";
+      label.innerHTML = '<input type="checkbox" name="pf1ruHalfDamage"> Половина урона';
+      label.title = "Защитные взмахи. Итоговый урон делится пополам до применения защиты цели. Минимум — 1 нелетального урона.";
+      const box = label.querySelector("input");
+      box.checked = action.data.pf1ruHalfDamage === true;
+      box.disabled = !app.isEditable;
+      status.append(label);
+    }
+  }
   const kind = enhancementKind(item);
   if (!kind) return;
   const side = item.getFlag(MODULE, 'enhancementActions')?.[action.id];
   if (!side) return;
-  const root = html[0] ?? html;
   let input = root.querySelector('input[name="enh.value"]');
   if (kind === 'shield' && side === 'secondary') {
     input = root.querySelector('input[name="enh.pf1ruShieldBash"]');

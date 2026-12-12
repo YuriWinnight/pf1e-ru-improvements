@@ -11,9 +11,10 @@ const applicable = item => Boolean(gearKind(item?.type, item?._source?.system ??
 const enhancement = (item, system = item._source.system) => Number(item.type === "equipment" ? system.armor?.enh : system.enh) || 0;
 export function initialMaterialConfig(item) {
   const sys = item._source.system, enh = enhancement(item), config = foundry.utils.deepClone(materialConfig(item));
+  const savedPrice = item._source.flags?.[MODULE]?.artifactPrices?.price;
   config.base = { hp: Number(sys.hp?.max) || 0, hardness: Number(sys.hardness) || 0, weight: Number(sys.weight?.value) || 0, steel: false, ...config.base };
   // Version 1 did not change price or armor statistics.
-  config.base = { fragile: Boolean(sys.properties?.frg), price: Number(sys.price) || 0, acp: Number(sys.armor?.acp) || 0, dex: sys.armor?.dex ?? null, spellFailure: Number(sys.spellFailure) || 0, ac: Number(sys.armor?.value) || 0, ...config.base };
+  config.base = { fragile: Boolean(sys.properties?.frg), price: Number(savedPrice ?? sys.price) || 0, acp: Number(sys.armor?.acp) || 0, dex: sys.armor?.dex ?? null, spellFailure: Number(sys.spellFailure) || 0, ac: Number(sys.armor?.value) || 0, ...config.base };
   config.masterworkChoice ??= Boolean(sys.masterwork);
   if (!config.manual) {
     config.manual = { hp: null, hardness: null, weight: null, enhancement: enh };

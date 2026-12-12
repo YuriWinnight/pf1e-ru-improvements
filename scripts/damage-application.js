@@ -6,6 +6,10 @@ import { MODULE, ALIGNMENTS, materialConfig, escapeHTML as esc } from "./special
 import { MATERIALS } from "./special-materials-data.js";
 import { calculateDamage, componentsFromRolls, applyToHealth } from "./damage-rules.js";
 import { focusToken, bindTokenHover } from "./token-navigation.js";
+import { activeWards, addWardTraits, pools, poolChanges } from "./spell-wards.js";
+import "./afflictions.js";
+import { alchemicalHit } from "./affliction-rules.js";
+import { fireOrigin } from "./fire-damage.js";
 
 const clone = value => foundry.utils.deepClone(value);
 const flag = (doc, key) => doc?.getFlag(MODULE, key);
@@ -34,10 +38,19 @@ export function messageAudience(source, key) {
   if (original) source = game.messages.get(original) ?? source;
   return { whisper: [...(source?.whisper ?? [])], blind: Boolean(source?.blind) };
 }
+// An ongoing effect can belong to a world actor with no token on this scene.
+async function recipient(source,uuid){
+  const bound=flag(source,"damageSnapshot")?.ongoingTarget;
+  const doc=await fromUuid(uuid);
+  if(!bound)return doc;
+  if(doc?.actor?.uuid===bound)return doc;
+  if(doc?.uuid===bound&&doc.documentName==="Actor")return {actor:doc,name:doc.name,uuid};
+  return null;
+}
 async function ownsTargets(user, source, receipt = null, row = null, targets = []) {
   if (user?.isGM) return true;
   const uuids = receipt ? [flag(receipt, 'damageReceipt')?.rows?.[row]?.uuid] : targets;
-  for (const uuid of uuids) if (uuid && owns(user, (await fromUuid(uuid))?.actor)) return true;
+  for (const uuid of uuids) if (uuid && owns(user, (await recipient(source,uuid))?.actor)) return true;
   return false;
 }
 const health = actor => {
@@ -52,7 +65,8 @@ export function snapshotAction(use) {
   const align = action._pf1ruAlignments ?? flag(item, "alignments") ?? {};
   const enhancementChanges = item.getContextChanges?.("wdamage")?.filter(c => c.modifier === "enh").map(c => Number(c.value) || 0) ?? [];
   return {
-    version: 1, actor: use.actor.uuid,
+    version: 1, actor: use.actor.uuid, itemId: item.id, actionId: action.id ?? action.data?._id,
+    ...(alchemicalHit(item,action.data) ? {alchemicalFire:true,fireOrigin:fireOrigin(item,action.data)} : {}),
     targets: Array.from(game.user.targets).map(t => t.document.uuid),
     spell: spellResistanceSource(use),
     attacks: use.shared.chatAttacks.map(atk => {
@@ -60,6 +74,7 @@ export function snapshotAction(use) {
       const ammoAlign = flag(ammo, "alignments") ?? {};
       return {
         weapon: ["mwak", "rwak"].includes(action.data.actionType) && item.type !== "spell",
+        ranged: action.data.actionType === "rwak",
         healing: Boolean(atk.isHealing), nonlethal: Boolean(atk.nonlethal),
         enhancement: Math.max(Number(action.enhancementBonus) || 0, Number(ammo?.system.enh) || 0, ...enhancementChanges),
         material: materialConfig(ammo ?? item).id ?? "",
@@ -81,8 +96,24 @@ Hooks.on("pf1PreDisplayActionUse", use => {
   let finalSnapshot;
   snapshot.attacks = use.shared.chatAttacks.map((atk, i) => {
     const attack = snapshot.attacks[i] ?? (finalSnapshot ??= snapshotAction(use)).attacks[i];
-    return { ...attack, damage: atk.damage.rolls.map(r => r.toJSON()), critDamage: atk.critDamage.rolls.map(r => r.toJSON()),
+    const final = { ...attack, damage: atk.damage.rolls.map(r => r.toJSON()), critDamage: atk.critDamage.rolls.map(r => r.toJSON()),
       healing: Boolean(atk.isHealing), nonlethal: Boolean(atk.nonlethal) };
+    if (use.action?.data?.pf1ruHalfDamage === true && ["weapon","attack"].includes(use.item.type) &&
+        !final.healing && final.damage.length) {
+      final.halfWeapon = true;
+      // Resolve minimum damage independently for the hit and the confirmed critical.
+      final.nonlethal = Boolean(atk.rollData?.action?.nonlethal || use.action.data.nonlethal || use.item.system?.properties?.nnl);
+      const card = use.shared.templateData?.attacks?.[i] ?? atk;
+      for (const critical of [false,true]) {
+        if (critical && !final.critDamage.length) continue;
+        const group = critical ? card.critDamage : card.damage;
+        const hit = weaponDamageParts(critical ? [...final.damage,...final.critDamage] : final.damage);
+        group.total = hit.total;
+        const key = hit.minimum || final.nonlethal ? "PF1.Nonlethal" : critical ? "PF1.DamageCritical" : "PF1.Damage";
+        group.flavor = game.i18n.localize(key)+" ×½";
+      }
+    }
+    return final;
   });
   use.shared.chatData[`flags.${MODULE}.damageSnapshot`] = snapshot;
 });
@@ -112,7 +143,25 @@ export function actorDefenses(actor) {
     if (material?.id === "adamantine") append("dr", { amount: category, types: [], operator: true });
     if (material?.resistance) append("eres", { amount: 2, types: [material.resistance], operator: true });
   }
-  return { dr: traits.dr, eres: traits.eres, di: traits.di, dv: traits.dv, nonlethalImmune: undead };
+  addWardTraits(traits,activeWards(actor));
+  return { dr: traits.dr, eres: traits.eres, di: traits.di, dv: traits.dv,
+    wardBonus:traits.wardBonus, halfTypes:traits.halfTypes, nonlethalImmune: undead, wards:pools(actor) };
+}
+
+// Round the combined hit once. Keep the original dice available for inspection.
+function weaponDamageParts(rolls) {
+  const raw = rolls.reduce((n,r)=>n+Number(r.total),0);
+  const half = Math.floor(raw / 2);
+  if (half < 1) return {total:1,minimum:true,rolls:[{...rolls[0],total:1}]};
+  let running = 0, assigned = 0;
+  const parts = rolls.map(roll=>{
+    running += Math.max(0,Number(roll.total));
+    const next = Math.min(half,Math.floor(running / 2));
+    const total = next - assigned;
+    assigned = next;
+    return {...roll,total};
+  });
+  return {total:half,minimum:false,rolls:parts};
 }
 
 export function resultFor(attack, traits, mode, amount) {
@@ -124,16 +173,21 @@ export function resultFor(attack, traits, mode, amount) {
   if (mode === "undo") return { original: 0, lethal: 0, nonlethal: 0, details: [] };
   const critical = ["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode);
   if (critical && !attack.critDamage.length) throw new Error("В этой атаке нет броска критического урона.");
-  const rolls = critical ? [...attack.damage, ...attack.critDamage] : attack.damage;
+  const original = critical ? [...attack.damage, ...attack.critDamage] : attack.damage;
+  const reduced = attack.halfWeapon && !attack.healing ? weaponDamageParts(original) : null;
+  const rolls = reduced?.rolls ?? original;
+  const nonlethal = attack.nonlethal || Boolean(reduced?.minimum);
   const multiplier = ["oneAndHalf", "criticalOneAndHalf"].includes(mode) ? 1.5 : 1;
   try {
-    return calculateDamage({ components: componentsFromRolls(rolls, attack.nonlethal), source: attack, traits, half: ["half", "criticalHalf"].includes(mode), multiplier });
+    const result = calculateDamage({ components: componentsFromRolls(rolls, nonlethal), source: attack, traits, half: ["half", "criticalHalf"].includes(mode), multiplier });
+    if (reduced) result.details.unshift(reduced.minimum ? "Половина урона · минимум 1 нелетального урона." : "Половина урона до защиты цели · "+reduced.total);
+    return result;
   } catch (error) {
     const totals = rolls.map(r => Number(r.total));
     if (totals.some(n => !Number.isFinite(n))) throw error;
     const components = rolls.map((roll, i) => {
-      try { return componentsFromRolls([roll], attack.nonlethal)[0]; }
-      catch { return { amount: totals[i], types: ["untyped"], nonlethal: attack.nonlethal }; }
+      try { return componentsFromRolls([roll], nonlethal)[0]; }
+      catch { return { amount: totals[i], types: ["untyped"], nonlethal }; }
     });
     const result = calculateDamage({ components: components.map(p => ({ ...p, types: ["untyped"] })), source: attack,
       traits: traits.nonlethalImmune ? { di: { value: ["nonlethal"] } } : {}, half: ["half", "criticalHalf"].includes(mode), multiplier });
@@ -193,7 +247,8 @@ export async function requestDamage(source, index, mode, amount, receipt = null,
   if (!source || !authorized(game.user, receipt ?? source)) return;
   // Freeze the recipient selection at click time, before any asynchronous work.
   // Old attack targets remain available for SR/template automation only.
-  let targets = receipt ? [] : [...new Set((globalThis.canvas?.tokens?.controlled ?? [])
+  const snapshot=flag(source,"damageSnapshot");
+  let targets = receipt ? [] : snapshot?.ongoingTarget ? snapshot.targets : [...new Set((globalThis.canvas?.tokens?.controlled ?? [])
     .map(token => token.document?.uuid).filter(uuid => typeof uuid === 'string'))];
   const key = `${source.id}:${index}:${receipt?.id ?? ""}:${row ?? ""}`;
   if (pendingClicks.has(key)) return;
@@ -229,7 +284,11 @@ export async function processRequest(request) {
     if (!authorized(user, command.receipt ? game.messages.get(command.receipt) : source) || !snapshot || !Object.hasOwn(modes, command.mode)) throw new Error("Нет доступа к этой атаке.");
     if (!Number.isInteger(command.index) || !snapshot.attacks[command.index]) throw new Error("Атака не найдена.");
     const templateWorkflow = flag(source, "templateWorkflow"), templatePlan = flag(source, "templateDamagePlan");
-    const targets = templateWorkflow ? snapshot.targets : command.targets;
+    const targets = templateWorkflow||snapshot.ongoingTarget ? snapshot.targets : command.targets;
+    if(snapshot.ongoingTarget&&(!source.user?.isGM||targets?.length!==1))throw new Error("Не удалось определить цель горения.");
+    if(snapshot.ongoingTarget&&!command.receipt&&flag(source,"damageReceipts")?.[command.index]){
+      throw new Error("Урон уже применён. Для изменения используйте «Урон по целям».");
+    }
     if (!command.receipt && (!Array.isArray(targets) || targets.some(uuid => typeof uuid !== 'string'))) throw new Error('Получатели урона не указаны. Выделите токен и нажмите кнопку урона снова.');
     if (!await ownsTargets(user, source, command.receipt ? game.messages.get(command.receipt) : null, command.row, targets ?? [])) { await request.delete(); return; }
     if (templateWorkflow && (!source.user?.isGM || (!command.receipt && templateWorkflow.status !== "applying"))) throw new Error("Список целей ещё не подтверждён или уже обработан.");
@@ -245,7 +304,7 @@ export async function processRequest(request) {
       if (record.revision !== command.revision) throw new Error("Это списание уже изменилось. Используйте обновлённое сообщение.");
       if (!Number.isInteger(command.row) || !record.rows[command.row]) throw new Error("Цель не найдена.");
       const target = record.rows[command.row];
-      const token = await fromUuid(target.uuid);
+      const token = await recipient(source,target.uuid);
       const actor = token?.actor?.uuid === target.actorUuid ? token.actor : null;
       if (!receipt.user?.isGM && !owns(receipt.user, actor)) throw new Error('Автор уведомления не владеет этой целью.');
       // A player cannot edit a GM-authored message while the GM is offline.
@@ -257,7 +316,8 @@ export async function processRequest(request) {
       record = { source: source.id, index: command.index, applicationId: request.id, revision: 0, mode: command.mode, hasCritical: attack.critDamage.length > 0, rows: [] };
       const seen = new Set();
       for (const uuid of targets) {
-        const token = await fromUuid(uuid), actor = token?.actor;
+        const token = await recipient(source,uuid), actor = token?.actor;
+        if(snapshot.ongoingTarget&&!actor)throw new Error("Персонаж с горением больше недоступен.");
         if (!owns(user, actor)) continue;
         if (!actor) { record.rows.push({ uuid, name: "Удалённая цель", error: "Токен или актёр больше не существует." }); continue; }
         // Two linked tokens can share the same HP document; do not damage it twice for one hit.
@@ -272,10 +332,11 @@ export async function processRequest(request) {
     await storage.setFlag(MODULE, 'damageRequestHistory', [...history.slice(-99), request.id]);
     if (!receipt) await storage.setFlag(MODULE, `damagePending.${storageKey}`, record);
     const indices = command.receipt ? [command.row] : record.rows.map((_, i) => i);
+    const newHits = [];
     for (const i of indices) {
       const row = record.rows[i];
       try {
-        const token = row.actorUuid && await fromUuid(row.uuid);
+        const token = row.actorUuid && await recipient(source,row.uuid);
         const actor = token?.actor?.uuid === row.actorUuid ? token.actor : null;
         if (!actor) throw new Error("Цель больше не существует; её ОЗ не изменены.");
         if (!owns(user, actor)) { row.pending = true; row.error = 'Ожидает ГМ или владельца этого актёра.'; continue; }
@@ -305,8 +366,15 @@ export async function processRequest(request) {
         if (receipt) await receipt.setFlag(MODULE, "damageReceipt", record);
       else await storage.setFlag(MODULE, `damagePending.${storageKey}`, record);
         if (!canProcess(user) || !owns(user, actor) || !sameHealth(health(actor), row.after)) throw new Error("ОЗ, права или активный мастер изменились во время расчёта. Это списание не выполнено.");
-        await actor.update({ ...healthUpdate(after), [`flags.${MODULE}.lastDamageReceipt`]: { id: record.applicationId ?? receipt?.id ?? request.id, revision: record.revision + 1 } });
+        const protection = poolChanges(actor,row.traits.wards,row.result?.spent,result.spent);
+        if(snapshot.ongoingTarget&&!command.receipt){
+          const used=flag(actor,"appliedBurns")??[];
+          if(used.includes(source.id))throw new Error("Этот урон от горения уже применён.");
+          protection[`flags.${MODULE}.appliedBurns`]=[source.id,...used.slice(0,49)];
+        }
+        await actor.update({ ...healthUpdate(after), ...protection, [`flags.${MODULE}.lastDamageReceipt`]: { id: record.applicationId ?? receipt?.id ?? request.id, revision: record.revision + 1 } });
         if (!sameHealth(health(token.actor), after)) throw new Error("Итоговые ОЗ цели отличаются от расчёта. Проверьте лист перед повторным списанием.");
+        if (!row.result && !["none","undo"].includes(mode) && resistance?.success !== false) newHits.push(i);
         row.after = after; row.result = result; row.error = null; row.mode = mode; row.pending = false;
         row.appliedRevision = record.revision + 1;
         if (["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode)) row.basis = "critical";
@@ -319,9 +387,10 @@ export async function processRequest(request) {
     if (receipt) await receipt.update({ content: receiptContent(record), [`flags.${MODULE}.damageReceipt`]: record });
     else {
       receipt = await ChatMessage.create({ content: receiptContent(record), ...messageAudience(source, 'damageReceiptGMOnly'), flags: { [MODULE]: { damageReceipt: record } } });
-      await storage.setFlag(MODULE, `damageReceipts.${storageKey}`, receipt.id);
+      if(!snapshot.ongoingTarget||record.rows.some(r=>r.result&&!r.error))await storage.setFlag(MODULE, `damageReceipts.${storageKey}`, receipt.id);
       await storage.unsetFlag(MODULE, `damagePending.${storageKey}`);
     }
+    if (newHits.length&&!snapshot.ongoingTarget) globalThis.Hooks?.callAll?.("pf1ruDamageApplied", source, record, newHits, receipt);
     await request.delete();
     return receipt;
   } catch (error) {
@@ -333,7 +402,7 @@ export function queueDamageRequest(request) {
   if (!command) return Promise.resolve();
   const source = game.messages.get(command.source);
   const receipt = command.receipt && flag(game.messages.get(command.receipt), "damageReceipt");
-  const targets = receipt ? [receipt.rows?.[command.row]?.uuid] : flag(source, "templateWorkflow")
+  const targets = receipt ? [receipt.rows?.[command.row]?.uuid] : flag(source, "templateWorkflow")||flag(source,"damageSnapshot")?.ongoingTarget
     ? flag(source, "damageSnapshot")?.targets : command.targets;
   const keys = new Set(["source:" + command.source]);
   if (!game.user.isGM) keys.add("writer:" + game.user.id);
@@ -399,6 +468,9 @@ function colorVisibleAttackResults(message, root) {
 Hooks.on("renderChatMessage", async (message, html) => {
   if (game.system.id !== "pf1") return;
   const root = html[0] ?? html, receipt = flag(message, "damageReceipt"), snapshot = flag(message, "damageSnapshot");
+  if(snapshot?.ongoingTarget){
+    root.querySelector(".pf1.chat-card")?.classList.add("pf1ru-ongoing-damage");
+  }
   if (!game.user.isGM && message.isContentVisible && typeof message.content === 'string'
     && (!message.whisper?.length || message.whisper.includes(game.user.id) || (message.isAuthor && !message.blind))) {
     // Let PF1 finish replacing the original links regardless of hook registration order.
@@ -415,9 +487,12 @@ Hooks.on("renderChatMessage", async (message, html) => {
       button.title = 'Найти токен: ' + (receipt.rows[index]?.name ?? '');
       button.setAttribute('aria-label', button.title);
       picture.replaceWith(button); button.append(picture);
-      bindTokenHover(button, receipt.rows[index]?.uuid);
+      const uuid=receipt.rows[index]?.uuid;
+      const target=uuid?.startsWith("Actor.")?globalThis.canvas?.tokens?.placeables?.find(t=>t.actor?.uuid===uuid)?.document?.uuid:uuid;
+      if(!target){button.replaceWith(picture);return;}
+      bindTokenHover(button, target);
       button.addEventListener('click', async () => {
-        try { await focusToken(receipt.rows[index]?.uuid); }
+        try { await focusToken(target); }
         catch (error) { ui.notifications.warn(error.message); }
       });
     });
@@ -434,6 +509,15 @@ Hooks.on("renderChatMessage", async (message, html) => {
       if (buttons) buttons.before(element); else target.append(element);
     });
     const source = game.messages.get(receipt.source);
+    if(flag(source,"damageSnapshot")?.ongoingTarget){
+      root.querySelectorAll(".pf1ru-damage-target").forEach((el,i)=>{
+        if(receipt.rows[i]?.mode!=="undo"||el.querySelector('[data-pf1ru-damage="full"]'))return;
+        const button=document.createElement("button");
+        button.type="button";button.dataset.pf1ruDamage="full";button.dataset.row=String(i);
+        button.textContent="Применить полный урон";
+        el.querySelector(".pf1ru-damage-buttons")?.prepend(button);
+      });
+    }
     for (const button of root.querySelectorAll("[data-pf1ru-damage]")) {
       button.hidden = !source || !authorized(game.user, message);
       if (!game.user.isGM) { button.hidden = true; button.hidden = !source || !authorized(game.user, message) || !await ownsTargets(game.user, source, message, Number(button.dataset.row)); }

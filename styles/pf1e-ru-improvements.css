@@ -833,6 +833,8 @@
 .pf1e-ru-curse-aura-controls {
   border: 0;
 }
+.pf1e-ru-curse-aura-controls .form-group .pf1e-ru-curse-checkbox { flex: 0 0 auto; margin-right: 12px; }
+.pf1e-ru-curse-aura-controls .form-group .pf1ru-curse-alias { flex: 1; min-width: 0; }
 
 .pf1e-ru-curse-aura-controls .form-group {
   display: flex;
@@ -920,6 +922,11 @@
 }
 
 .pf1e-ru-curse-description-player {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  overflow-wrap: anywhere;
   line-height: 1.35;
 }
 
@@ -977,6 +984,25 @@
   margin: 0.18rem 0;
 }
 
+.sheet.actor.character .sheet-header .summary li.race-container.norace,
+.pf1.sheet.actor .tab.summary .summary-header .race-container:not([data-item-id]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sheet.actor.character .sheet-header .summary li.race-container.norace > .race.item-image,
+.pf1.sheet.actor .tab.summary .summary-header .race-container:not([data-item-id]) > .race.item-image {
+  width: max-content;
+  flex: 0 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.sheet.actor.character .sheet-header .summary li.race-container.norace > .item-controls {
+  display: inline-flex;
+  gap: 5px;
+  position: static;
+  margin: 0;
+}
 .sheet.actor.character .sheet-header .summary li.race-container[data-item-id] {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;

@@ -1,4 +1,5 @@
 import { MODULE, escapeHTML as esc } from './special-materials.js';
+import {owners,sendBlind,verifiedSave,saveDetails} from './blind-saves.js';
 import { geometryTargets } from './template-targets.js';
 import { focusToken, bindTokenHover } from './token-navigation.js';
 import { queueDamageRequest, messageAudience } from './damage-application.js';
@@ -22,6 +23,7 @@ function enqueue(id, task) {
 Hooks.on('init', () => {
   if (game.system.id !== 'pf1') return;
   const labels = {
+    templatePlayerSaves: ['Шаблоны · предлагать испытания игрокам', 'Игрок может применить бонус до броска. Результат видит ГМ в закрытом списке целей. За остальных существ действуют общие настройки испытаний.'],
     templateDamageEnabled: ['Урон по шаблонам', 'Создавать список существ в шаблоне действия с уроном. Список и управление доступны мастерам.'],
     templateAutoSaves: ['Шаблоны: автоматические испытания', 'Сразу бросать испытания PF1 за существ в области. Если выключено, мастер бросает за каждого или за всех из списка в чате.'],
     templateAutoDamage: ['Шаблоны: автоматическое списание урона', 'Применять урон, когда испытания готовы. По умолчанию выключено: мастер проверяет список и нажимает «Применить урон». При включённом исключении целей сначала требуется подтверждение списка.'],
@@ -29,7 +31,7 @@ Hooks.on('init', () => {
     templateSuccessDamage: ['Шаблоны: урон при успешном испытании', 'Правило по умолчанию, если в действии не указано «половина» или «отменяет». Его можно изменить в списке. Уклонение применяется только к Реакции на половину.']
   };
   for (const [key, [name, hint]] of Object.entries(labels)) game.settings.register(MODULE, key, {
-    name, hint, scope: 'world', config: true, type: key === 'templateSuccessDamage' ? String : Boolean, default: TEMPLATE_DEFAULTS[key],
+    name, hint, scope: 'world', config: true, type: key === 'templateSuccessDamage' ? String : Boolean, default: key==='templatePlayerSaves'?true:TEMPLATE_DEFAULTS[key],
     ...(key === 'templateSuccessDamage' ? { choices: { half: 'Половина', none: 'Без урона', full: 'Полный' } } : {})
   });
 });
@@ -100,6 +102,8 @@ export function cardContent(state) {
     ${state.rows.map((row, i) => `<div class="pf1ru-template-row">
       <div class="pf1ru-template-actor">${state.allowExclusions && controls ? `<input type="checkbox" data-template-field="included" data-row="${i}" ${row.excluded ? '' : 'checked'} title="Включить цель">` : ''}<button type="button" class="pf1ru-template-token" data-template-token="${i}" title="Найти токен: ${esc(row.name)}" aria-label="Найти токен: ${esc(row.name)}"><img src="${esc(row.img || 'icons/svg/mystery-man.svg')}" alt=""></button><strong>${esc(row.name)}</strong></div>
       <div>${row.resistance?.success === false ? 'Испытание не требуется: УкМ не преодолена' : row.save ? `Испытание: ${row.save.total == null ? 'решение мастера' : esc(row.save.total)}${row.save.natural != null ? ` (d20: ${esc(row.save.natural)})` : ''} — <strong class="pf1ru-save-${row.save.success ? 'success' : 'failure'}">${saveLabel(row.save)}</strong>${row.save.manual ? ' · исправлено мастером' : ''}` : state.saveType ? 'Испытание ещё не выполнено' : 'Испытание не требуется'}</div>
+      ${row.invite&&!row.save&&!row.override&&!row.excluded?'<div class="pf1ru-invite"><i class="fas fa-hourglass-half"></i> Ждём бросок игрока</div>':''}
+      ${row.save?.player?'<div class="pf1ru-invite"><i class="fas fa-user"></i> '+esc(row.save.player)+'</div>'+saveDetails(row.save):''}
       ${row.resistanceError ? `<p class="pf1ru-template-error">${esc(row.resistanceError)}</p>` : ''}
       ${row.evasion?.note && state.saveType === 'ref' && state.successMode === 'half' ? `<div class="notes">${esc(row.evasion.note)}</div>` : ''}
       ${row.notes ? `<div class="pf1ru-save-notes"><strong>Примечания</strong>${row.notes}</div>` : ''}
@@ -157,7 +161,7 @@ export async function rollTemplateSave(state, row) {
 async function rollMissing(state) {
   await checkResistances(state);
   if (!state.saveType) return;
-  for (const row of state.rows) if (!row.excluded && !row.save && !row.override && !row.resistanceError && row.resistance?.success !== false) {
+  for (const row of state.rows) if (!row.excluded && !row.invite && !row.save && !row.override && !row.resistanceError && row.resistance?.success !== false) {
     try { await rollTemplateSave(state, row); } catch (error) { row.error = error.message; }
   }
 }
@@ -217,12 +221,26 @@ export async function createTemplateCards(source, { resume = false } = {}) {
           excluded: false, save: null, override: '', evasion: evasionFor(actor), notes: await saveNotes(actor, state.saveType) });
       }
       if (!state.error) await checkResistances(state);
+      if (!resume && !state.error && setting('templatePlayerSaves')!==false && saveNames[state.saveType] && Number.isFinite(state.dc)) {
+        for(const row of state.rows){
+          if(row.resistance?.success===false||row.resistanceError)continue;
+          const a=(await fromUuid(row.uuid))?.actor;
+          if(!a||a.uuid!==row.actorUuid||!(a.hasPlayerOwner||a.type==="character"))continue;
+          const players=owners(a);
+          if(players.length)row.invite={key:foundry.utils.randomID(),users:players.map(u=>u.id)};
+        }
+      }
       if (state.autoSaves && !state.error) await rollMissing(state);
       // A private GM list avoids exposing hidden tokens and NPC saves to players.
-      const card = await ChatMessage.create({ content: cardContent(state), ...messageAudience(source, 'templateSavesGMOnly'),
+      const audience=state.rows.some(r=>r.invite)?{whisper:game.users.filter(u=>u.isGM).map(u=>u.id)}:messageAudience(source, 'templateSavesGMOnly');
+      const card = await ChatMessage.create({ content: cardContent(state), ...audience,
         ...resistanceMessageData(state),
         flags: { [MODULE]: { templateWorkflow: state, damageSnapshot: { version: 1, actor: snapshot.actor, targets: state.rows.map(r => r.uuid), attacks: [clone(attack)] } } } });
       await source.setFlag(MODULE, `templateCards.${index}`, card.id);
+      for(const [i,row] of state.rows.entries())if(row.invite) {
+        try{await invitePlayer(card,state,row,i);}
+        catch(error){row.error="Не удалось отправить запрос. ГМ может бросить вручную.";row.invite=null;await saveCard(card,state);}
+      }
       if (state.autoDamage && !state.allowExclusions && state.rows.length && !state.error && state.rows.every(r => targetDamageMode(state, r))) await applyTemplateDamage(card, state);
     } catch (error) {
       console.error(MODULE, 'Template workflow', error);
@@ -252,13 +270,87 @@ export async function handleTemplateCommand(card, command, user) {
     } else if (command.action === 'edit' && typeof command.success === 'boolean' && (command.total === null || Number.isFinite(command.total))) {
       row.save = { total: command.total, natural: null, success: command.success, manual: true }; row.error = null;
     } else throw new Error('Неверная команда списка целей.');
+    if(row?.invite&&(row.save||row.override||row.excluded))await closeInvite(row,"ГМ завершил проверку.");
+    if(row&&!row.excluded&&!row.save&&!row.override&&row.invite?.closed){
+      row.invite={key:foundry.utils.randomID(),users:row.invite.users};
+      await invitePlayer(card,state,row,command.row);
+    }
     state.error = null; state.revision++; await saveCard(card, state);
     if (state.autoDamage && !state.allowExclusions && state.rows.some(r => !r.excluded) && state.rows.every(r => targetDamageMode(state, r))) await applyTemplateDamage(card, state);
   } catch (error) {
     state.error = error.message; state.revision++; await saveCard(card, state);
   }
 }
+const prompts=new Map();
+async function invitePlayer(card,state,row,index){
+  const ref={kind:"template",card:card.id,index,key:row.invite.key,uuid:row.actorUuid,token:row.uuid,save:state.saveType};
+  const content='<section class="pf1ru-aff-report"><small><i class="fas fa-burst"></i> Вы попали в область действия</small><strong>'+esc(row.name)+'</strong>'+
+    '<div>До броска можно применить геройское очко или другой бонус. Результат увидит только ГМ.</div>'+
+    '<button type="button" class="pf1ru-template-respond"><i class="fas fa-dice-d20"></i> Испытание · '+saveNames[ref.save]+'</button></section>';
+  await ChatMessage.create({whisper:refUsers(row),content,flags:{[MODULE]:{saveInvite:ref}}});
+}
+const refUsers=row=>[...new Set([...row.invite.users,...game.users.filter(u=>u.isGM).map(u=>u.id)])];
+async function closeInvite(row,text){
+  if(row.invite.closed)return;
+  row.invite.closed=true;
+  const invite=game.messages.find?.(m=>m.user?.isGM&&m.flags?.[MODULE]?.saveInvite?.key===row.invite.key);
+  if(invite)await invite.update({content:'<i class="fas fa-check"></i> '+esc(row.name)+' · '+esc(text),
+    [`flags.${MODULE}.saveInvite.closed`]:true}).catch(err=>console.warn(MODULE,err));
+}
+async function respond(message){
+  const ref=message.flags?.[MODULE]?.saveInvite;
+  if(!ref||ref.closed||!message.user?.isGM||game.user.isGM||!message.whisper.includes(game.user.id))return;
+  const token=await fromUuid(ref.token);
+  if(!token?.actor?.isOwner||token.actor.uuid!==ref.uuid)return ui.notifications.warn("Персонаж больше не доступен.");
+  try{
+    const sent=await sendBlind(token.actor,ref,"Испытание в шаблоне · "+saveNames[ref.save],token);
+    if(sent)ui.notifications.info("Бросок отправлен ГМ.");
+  }catch(error){ui.notifications.warn(error.message);}
+}
+export async function receiveTemplateSave(message){
+  const ref=message.flags?.[MODULE]?.playerSave;
+  if(ref?.kind!=="template"||gm()?.id!==game.user.id||!Number.isInteger(ref.index))return;
+  const card=game.messages.get(ref.card);
+  if(!card?.user?.isGM)return;
+  const state=clone(flag(card,"templateWorkflow"));
+  const row=state?.rows?.[ref.index];
+  if(!row?.invite||row.invite.closed||row.invite.key!==ref.key||!row.invite.users.includes(message.user?.id)||
+     state.status!=="review"||state.saveType!==ref.save||row.actorUuid!==ref.uuid||row.uuid!==ref.token||
+     row.excluded||row.override||row.save||row.resistance?.success===false)return;
+  const actor=(await fromUuid(row.uuid))?.actor;
+  const roll=verifiedSave(message,actor,ref);
+  if(!roll)return;
+  row.save={...roll,player:message.user.name,success:saveSuccess(roll.total,roll.natural,state.dc),manual:false};
+  row.evasion=evasionFor(actor);row.error=null;state.error=null;state.revision++;
+  await closeInvite(row,"Бросок передан ведущему.");
+  await saveCard(card,state);
+  if(state.autoDamage&&!state.allowExclusions&&state.rows.every(r=>targetDamageMode(state,r)))await applyTemplateDamage(card,state);
+}
+Hooks.on("renderChatMessage",(message,html)=>{
+  const ref=message.flags?.[MODULE]?.saveInvite;
+  if(!ref)return;
+  const button=(html[0]??html).querySelector(".pf1ru-template-respond");
+  if(game.user.isGM){(html[0]??html).hidden=true;return;}
+  if(ref.closed||!message.user?.isGM)return button?.remove();
+  button?.addEventListener("click",()=>respond(message));
+});
+Hooks.on("updateChatMessage",message=>{
+  const ref=message.flags?.[MODULE]?.saveInvite;
+  if(ref?.closed)prompts.get(ref.key)?.close();
+});
 Hooks.on('createChatMessage', message => {
+  const ref=message.flags?.[MODULE]?.saveInvite;
+  if(ref&&!ref.closed&&message.user?.isGM&&!game.user.isGM&&message.whisper?.includes(game.user.id)){
+    const token=fromUuidSync(ref.token);
+    if(token?.actor?.isOwner&&token.actor.uuid===ref.uuid){
+      const dialog=new Dialog({title:"Испытание · "+saveNames[ref.save],content:"<p><b>"+esc(token.name)+"</b> попадает в область действия. Примените нужные бонусы до броска. Результат увидит только ГМ.</p>",
+        buttons:{roll:{icon:'<i class="fas fa-dice-d20"></i>',label:"К броску",callback:()=>respond(message)},later:{label:"Позже"}},
+        close:()=>prompts.delete(ref.key)});
+      prompts.set(ref.key,dialog);dialog.render(true);
+    }
+  }
+  const response=message.flags?.[MODULE]?.playerSave;
+  if(response?.kind==="template"&&gm()?.id===game.user.id)enqueue(response.card,()=>receiveTemplateSave(message));
   if (game.system.id === 'pf1' && gm()?.id === game.user.id && flag(message, 'templateSource')) enqueue(message.id, () => createTemplateCards(message));
 });
 Hooks.on('ready', () => {
@@ -297,6 +389,11 @@ Hooks.on('renderChatMessage', (card, html) => {
   });
   for (const button of root.querySelectorAll('[data-template-action]')) button.addEventListener('click', () => {
     const action = button.dataset.templateAction, row = button.dataset.row == null ? null : Number(button.dataset.row);
+    if(action==="roll"&&state.rows[row]?.invite&&!state.rows[row].invite.closed){
+      Dialog.confirm({title:"Бросить вместо игрока?",content:"<p>Запрос игроку ещё открыт. Если бросит ГМ, ответ игрока больше не будет принят.</p>",defaultYes:false})
+        .then(confirmed=>{if(confirmed)send({action,row});});
+      return;
+    }
     if (action !== 'edit') { send({ action, row }); return; }
     const value = state.rows[row].save;
     new Dialog({ title: `Испытание: ${state.rows[row].name}`, content: `<form><div class="form-group"><label>Итог броска (необязательно)</label><input type="number" step="any" name="total" value="${esc(value?.total ?? '')}"></div><div class="form-group"><label>Результат</label><select name="outcome"><option value="auto">По итогу и СЛ</option><option value="success" ${value?.total == null && value?.success === true ? 'selected' : ''}>Успех</option><option value="failure" ${value?.total == null && value?.success === false ? 'selected' : ''}>Провал</option></select></div></form>`,

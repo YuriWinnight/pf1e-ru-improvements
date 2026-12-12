@@ -19,10 +19,10 @@ export function healingUpdate(actor, amount) {
 // PF1 9.6 rolls the dialog's final formula, applies its multiplier and caps HP
 // before calling update. Give this calculation a local view with room for both
 // pools, then cap each separately in the single write to the real actor.
-function healingTarget(target) {
+function healingTarget(target, magical=false) {
   const token = target instanceof Token;
   const actor = token ? target.actor : target;
-  if (!(actor instanceof Actor) || !(actor.system.attributes?.hp?.nonlethal > 0) || !usesHitPoints(actor)) return target;
+  if (!(actor instanceof Actor) || (!magical && !(actor.system.attributes?.hp?.nonlethal > 0)) || !usesHitPoints(actor)) return target;
   const view = Object.create(actor, {
     id: { value: actor.id },
     name: { value: actor.name },
@@ -37,7 +37,12 @@ function healingTarget(target) {
     update: { value(changes, options) {
       const amount = changes[VALUE] - actor.system.attributes.hp.value;
       if (amount > 0) Object.assign(changes, healingUpdate(actor, amount));
-      return actor.update(changes, options);
+      const updated=actor.update(changes, options);
+      if (magical && amount > 0) return Promise.resolve(updated).then(result=>{
+        if(result) Hooks.callAll?.("pf1ruMagicHealing",actor);
+        return result;
+      });
+      return updated;
     } }
   });
   return token ? Object.create(target, {
@@ -45,10 +50,21 @@ function healingTarget(target) {
   }) : view;
 }
 
+// PF1 awaits the card actor before dispatching the action. Scope the marker
+// to the actual synchronous applyDamage call, not the earlier DOM click.
+let spellClick=false;
+function healingCard(wrapped,action,options,...args) {
+  const previous=spellClick,item=options?.item;
+  spellClick=action==="applyDamage"&&Number(options?.button?.dataset?.value)<0&&
+    (item?.type==="spell"||item?.type==="consumable"&&["potion","scroll","wand"].includes(item.system?.consumableType));
+  try{return wrapped(action,options,...args);}
+  finally{spellClick=previous;}
+}
 function applyHealing(wrapped, value, options = {}) {
   if (!(value < 0)) return wrapped(value, options);
   const targets = Array.isArray(options.targets) ? options.targets : canvas.tokens.controlled;
-  return wrapped(value, { ...options, targets: targets.map(healingTarget) });
+  return wrapped(value, { ...options, targets: targets.map(target=>healingTarget(target,spellClick&&
+    (target.actor??target).flags?.[MODULE]?.afflictions?.some(e=>e.kind==="bleed"))) });
 }
 
 function changeTokenHealth(wrapped, attribute, value, isDelta = false, isBar = true) {
@@ -67,10 +83,16 @@ function changeTokenHealth(wrapped, attribute, value, isDelta = false, isBar = t
 Hooks.once("setup", () => {
   if (game.system.id !== "pf1") return;
   const ActorPF = pf1.documents.actor.ActorPF;
+  const ItemPF=globalThis.CONFIG?.Item?.documentClass;
   if (game.modules.get("lib-wrapper")?.active && globalThis.libWrapper) {
     libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.applyDamage", applyHealing, "WRAPPER");
     libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.prototype.modifyTokenAttribute", changeTokenHealth, "MIXED");
+    if(ItemPF?._onChatCardAction)libWrapper.register(MODULE,"CONFIG.Item.documentClass._onChatCardAction",healingCard,"WRAPPER");
   } else {
+    if(ItemPF?._onChatCardAction){
+      const card=ItemPF._onChatCardAction;
+      ItemPF._onChatCardAction=function(...args){return healingCard(card.bind(this),...args);};
+    }
     const apply = ActorPF.applyDamage, modify = ActorPF.prototype.modifyTokenAttribute;
     ActorPF.applyDamage = function(...args) { return applyHealing.call(this, apply.bind(this), ...args); };
     ActorPF.prototype.modifyTokenAttribute = function(...args) { return changeTokenHealth.call(this, modify.bind(this), ...args); };

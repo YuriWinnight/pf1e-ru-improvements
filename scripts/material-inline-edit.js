@@ -1,4 +1,5 @@
 import { MODULE, materialConfig, initialMaterialConfig } from './special-materials.js';
+import './item-status.js';
 const fields = { price: ['Цена', 'system.price'], weight: ['Вес', 'system.weight.value'], hp: ['ПП', 'system.hp.max'], hardness: ['Твёрдость', 'system.hardness'] };
 const get = (item, path) => foundry.utils.getProperty(item._source, path);
 const baseValue = (item, key) => materialConfig(item).enabled ? initialMaterialConfig(item).base[key] : Number(get(item, fields[key][1]));
@@ -21,6 +22,12 @@ export async function updateMaterialBase(item, key, value) {
   await item.update({ [`flags.${MODULE}.material`]: config });
 }
 function bind(input, item, key, editable, display = null, stack = false) {
+  if (key === "price" && item._source?.flags?.[MODULE]?.artifact) {
+    input.disabled = true;
+    input.value = 0;
+    input.dataset.pf1ruBase = key;
+    return;
+  }
   if (input.dataset.pf1ruBase) return;
   const scale = () => stack && ['price', 'weight'].includes(key) ? Math.max(0, Number(item.system.quantity ?? 1) || 0) : 1;
   const rounded = value => Number(Number(value).toPrecision(15));

@@ -1,7 +1,8 @@
 // Pure PF1 damage rules. No documents or mutable actor data are used here.
 export const PHYSICAL = ["slashing", "piercing", "bludgeoning"];
-export const ENERGY = ["fire", "cold", "electric", "acid", "sonic"];
+export const ENERGY = ["fire", "cold", "electric", "acid", "sonic", "earth", "water"];
 const aliases = {
+  earth: ["земля","землёй","земли"], water: ["вода","водой","воды"],
   slashing: ["режущий", "режущее", "рубящий", "s"], piercing: ["колющий", "колющее", "p"],
   bludgeoning: ["дробящий", "дробящее", "b"], fire: ["огонь", "огненный", "огню"],
   cold: ["холод", "холоду"], electric: ["electricity", "электричество", "электричеству"],
@@ -101,7 +102,7 @@ function hasType(set, types) {
   return set.has("all") || types.some(t => set.has(t)) || (types.some(t => PHYSICAL.includes(t)) && set.has("physical"))
     || (types.some(t => ENERGY.includes(t)) && set.has("energy"));
 }
-const typeNames = { slashing: 'режущий', piercing: 'колющий', bludgeoning: 'дробящий', fire: 'огонь', cold: 'холод',
+const typeNames = { earth:'земля', water:'вода', slashing: 'режущий', piercing: 'колющий', bludgeoning: 'дробящий', fire: 'огонь', cold: 'холод',
   electric: 'электричество', acid: 'кислота', sonic: 'звук', force: 'сила', positive: 'положительная энергия',
   negative: 'отрицательная энергия', untyped: 'без типа', precision: 'точный урон', nonlethal: 'нелетальный урон',
   physical: 'физический урон', energy: 'энергия', all: 'любой урон' };
@@ -117,10 +118,18 @@ export function describeDR(entry) {
   }).join(" или ");
   return `СУ ${entry.amount}/${condition}`;
 }
+export function resistanceFor(entries, type, bonuses = {}) {
+  const props = new Set([type, ...(ENERGY.includes(type) ? ["energy"] : [])]);
+  return Math.max(0, ...entries.filter(r => matches(r.clauses, props)).map(r => r.amount)) + (bonuses[type] ?? 0);
+}
 export function calculateDamage({ components, source = {}, traits = {}, half = false, multiplier = 1 }) {
   const dr = resistanceEntries(traits.dr), resistance = resistanceEntries(traits.eres, "energy");
   const immune = traitTypes(traits.di), vulnerable = traitTypes(traits.dv);
   const bypass = bypassProperties(source);
+  const wards = (traits.wards ?? []).filter(w => w.current > 0);
+  const strongestWard = list => list.reduce((best,w) => !best || w.current > best.current ? w : best, null);
+  const wave = strongestWard(wards.filter(w => w.kind === "wave"));
+  const spent = {};
   const groups = new Map();
   const primaryTypes = components.find(p => p.types?.some(t => PHYSICAL.includes(t)))?.types.filter(t => PHYSICAL.includes(t)) ?? [];
   for (const part of components) {
@@ -136,7 +145,7 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     groups.set(key, group);
   }
   const parts = [...groups.values()];
-  if (source.weapon && dr.length && parts.some(p => p.types.includes("untyped") && p.amount > 0)) {
+  if (source.weapon && (dr.length || wards.some(w=>w.kind==="physical")) && parts.some(p => p.types.includes("untyped") && p.amount > 0)) {
     throw new Error("Для физического урона оружия не указан тип. Выберите режущий, колющий или дробящий тип либо введите итог вручную.");
   }
   let original = parts.reduce((n, p) => n + p.amount, 0);
@@ -152,8 +161,38 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     for (const p of parts) { const v = p.amount * scale + carry; p.amount = Math.floor(v); carry = v - p.amount; }
   }
   const details = [];
+  function spend(ward,amount) {
+    if (!amount) return;
+    spent[ward.id] = amount;
+    details.push(`${ward.name} · −${amount}, осталось ${ward.current-amount} из ${ward.max}`);
+  }
   if (scale === 1.5) details.push('Исходный урон умножен на 1,5 с округлением вниз до применения защит.');
   let absorbed = 0, drBypassed = false;
+  // Halve a matching damage type once, carrying fractions across dice of that type.
+  const halves = new Set(traits.halfTypes ?? []);
+  const fractions = new Map();
+  for (const p of parts) {
+    const type = p.types.find(t => halves.has(t)) ?? (halves.has("physical") && p.types.some(t=>PHYSICAL.includes(t)) ? "physical" : null);
+    if (!type || !p.amount) continue;
+    const before = p.amount, scaled = before/2 + (fractions.get(type) ?? 0);
+    p.amount = Math.floor(scaled);
+    fractions.set(type,scaled-p.amount);
+    absorbed += before-p.amount;
+    details.push(`Половина урона (${typeNames[type]}) · −${before-p.amount}`);
+  }
+  // Consume the matching pool before any immunity or per-hit resistance.
+  for (const shield of wards.filter(w=>w.kind==="energy")) {
+    let left = shield.current;
+    const covered = new Set([shield.energy]);
+    for (const p of parts) {
+      if (!hasType(covered,p.types)) continue;
+      const amount = Math.min(left,p.amount);
+      left -= amount;
+      p.amount -= amount;
+      absorbed += amount;
+    }
+    spend(shield,shield.current-left);
+  }
   for (const p of parts) {
     const before = p.amount;
     if (hasType(immune, p.types) || (p.nonlethal && immune.has("nonlethal"))) p.amount = 0;
@@ -162,11 +201,15 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
   // One resistance budget per energy per attack, even when separate damage dice have the same type.
   const energyTypes = [...new Set(parts.flatMap(p => p.types).filter(t => !PHYSICAL.includes(t) && !["precision", "nonlethal", "untyped"].includes(t)))];
   for (const type of energyTypes) {
-    const props = new Set([type, ...(ENERGY.includes(type) ? ["energy"] : [])]);
-    let remaining = Math.max(0, ...resistance.filter(r => matches(r.clauses, props)).map(r => r.amount));
+    const hits = parts.filter(p => p.types.includes(type));
+    let remaining = resistanceFor(resistance,type,traits.wardBonus);
+    if (type === "fire" && wave && hits.some(p=>p.amount>0)) {
+      remaining = Math.max(remaining,wave.current);
+      spend(wave,wave.current);
+    }
     const rating = remaining;
     let reduced = 0;
-    for (const p of parts.filter(p => p.types.includes(type))) { const n = Math.min(remaining, p.amount); p.amount -= n; remaining -= n; reduced += n; }
+    for (const p of hits) { const n = Math.min(remaining, p.amount); p.amount -= n; remaining -= n; reduced += n; }
     if (reduced) { absorbed += reduced; details.push(`Сопротивление ${rating} (${typeNames[type] ?? type}): −${reduced}`); }
   }
   // Apply DR once to the physical attack, not separately to every damage row.
@@ -178,9 +221,32 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     const blocking = dr.filter(r => !matches(r.clauses, properties));
     let remaining = Math.max(0, ...blocking.map(r => r.amount));
     const strongest = blocking.filter(r => r.amount === remaining);
+    let shield = null;
+    if (physical.some(p=>p.amount>0)) {
+      if (wave) {
+        remaining = Math.max(remaining,wave.current);
+        if (!spent[wave.id]) spend(wave,wave.current);
+      }
+      for (const w of wards) {
+        if (w.kind !== "physical" || (w.ranged && !source.ranged)) continue;
+        if (properties.has(w.bypass)) {
+          details.push(`Преодолена защита «${w.name}»`);
+          drBypassed = true;
+          continue;
+        }
+        const rating = Math.min(w.limit,w.current);
+        if (rating > remaining) { remaining = rating; shield = w; }
+      }
+    }
+    const rating = remaining;
     let reduced = 0;
     for (const p of physical) { const n = Math.min(remaining, p.amount); p.amount -= n; remaining -= n; reduced += n; }
-    if (reduced) { absorbed += reduced; details.push(`Сработало ${strongest.map(describeDR).join('; ')}: −${reduced}`); }
+    if (reduced) {
+      absorbed += reduced;
+      if (shield) spend(shield,reduced);
+      else if (strongest[0]?.amount === rating) details.push(`Сработало ${strongest.map(describeDR).join('; ')}: −${reduced}`);
+      else details.push(`Волновой щит · СУ −${reduced}`);
+    }
     if (dr.length && bypassed.length === dr.length) drBypassed = true;
   }
   // Chosen PF1 table convention: resistance before vulnerability; see the documented
@@ -192,7 +258,7 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     p.amount = Math.floor(value); remainders.set(key, value - p.amount);
     if (p.amount !== before) details.push(`Задета уязвимость (${matchingTypes(vulnerable, p.types)}): +${p.amount - before}`);
   }
-  return { original, absorbed, drBypassed, lethal: parts.filter(p => !p.nonlethal).reduce((n, p) => n + p.amount, 0),
+  return { original, absorbed, drBypassed, ...(Object.keys(spent).length ? {spent} : {}), lethal: parts.filter(p => !p.nonlethal).reduce((n, p) => n + p.amount, 0),
     nonlethal: parts.filter(p => p.nonlethal).reduce((n, p) => n + p.amount, 0), details };
 }
 export function applyToHealth(hp, damage) {

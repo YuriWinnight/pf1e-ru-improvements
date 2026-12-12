@@ -2,10 +2,10 @@
   "id": "pf1e-ru-improvements",
   "title": "Pathfinder 1e Ru Improvements",
   "description": "Дополнительная русская локализация листа Pathfinder 1e для Foundry VTT 11.",
-  "version": "1.12.6",
+  "version": "1.13.7",
   "url": "https://github.com/YuriWinnight/pf1e-ru-improvements",
   "manifest": "https://github.com/YuriWinnight/pf1e-ru-improvements/releases/latest/download/module.json",
-  "download": "https://github.com/YuriWinnight/pf1e-ru-improvements/releases/download/v1.12.6/pf1e-ru-improvements-v1.12.6.zip",
+  "download": "https://github.com/YuriWinnight/pf1e-ru-improvements/releases/download/v1.13.7/pf1e-ru-improvements-v1.13.7.zip",
   "authors": [
     {
       "name": "Project Garden"
@@ -34,6 +34,7 @@
     "scripts/item-piles-ru.js",
     "scripts/actor-icon-paths.js",
     "scripts/damage-application.js",
+    "scripts/afflictions.js",
     "scripts/template-damage.js",
     "scripts/token-health-text.js",
     "scripts/token-effects-rendering.js",

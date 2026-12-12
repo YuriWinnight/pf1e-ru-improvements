@@ -119,6 +119,8 @@ function getCurseData(item) {
     ?? {};
   return {
     cursed: source.cursed === true,
+    alias: String(source.alias ?? "").trim(),
+    trueName: source.trueName,
     identified: source.identified === true,
     description: String(source.description ?? "")
   };
@@ -724,7 +726,9 @@ class PF1ERUActorIdentificationApp extends Application {
       const success = nativeResult.total >= toNumber(entry.identifyDC, Number.POSITIVE_INFINITY);
       const curseSuccess = success && entry.cursed
         && nativeResult.total >= toNumber(entry.curseIdentifyDC, Number.POSITIVE_INFINITY);
-      const resultName = success ? item.name || entry.name : entry.name;
+      const curse = getCurseData(item);
+      const revealedName = curse.cursed && !curseSuccess ? curse.alias : curse.trueName;
+      const resultName = success ? revealedName || item.name || entry.name : entry.name;
       const flavor = `<section class="pf1e-ru-identification-chat-result ${success ? "success" : "failure"}">
           <h4>Опознание: ${escapeHTML(resultName)}</h4>
           <p>СЛ опознания: <b>${entry.identifyDC}</b></p>
@@ -824,7 +828,14 @@ function buildCurseAuraControls(item) {
     <label class="checkbox pf1e-ru-curse-checkbox">
       <input type="checkbox" class="pf1e-ru-curse-toggle" ${curse.cursed ? "checked" : ""}><span>Проклято</span>
     </label>
+    <input type="text" class="pf1ru-curse-alias" placeholder="Название до раскрытия проклятия" aria-label="Название до раскрытия проклятия">
   </div>`;
+  const alias = wrapper.querySelector(".pf1ru-curse-alias");
+  alias.value = curse.alias;
+  alias.addEventListener("change", event => {
+    event.stopPropagation();
+    item.update({[`flags.${MODULE_ID}.${CURSE_FLAG}.alias`]: alias.value.trim()});
+  });
   wrapper.querySelector(".pf1e-ru-curse-toggle")?.addEventListener("change", async (event) => {
     event.stopPropagation();
     const cursed = event.currentTarget.checked;
@@ -910,6 +921,22 @@ async function injectCurseDescriptionTab(sheet, root, item) {
   if (!curse.cursed || (!game.user.isGM && (!curse.identified || !isItemIdentified(item)))) return;
   const primary = root.querySelector('.tab[data-group="primary"][data-tab="description"]');
   if (!primary || primary.querySelector(".pf1e-ru-curse-description")) return;
+  // The player has a single description pane. Keep the properties column intact.
+  if (!game.user.isGM) {
+    const body = primary.querySelector(".description-container");
+    if (!body) return;
+    primary.querySelector('nav[data-group="description"]')?.remove();
+    const panel = document.createElement("div");
+    panel.className = "pf1e-ru-curse-description pf1e-ru-curse-description-player";
+    for (const child of [...body.children]) {
+      if (!child.classList.contains("item-properties")) child.remove();
+    }
+    body.append(panel);
+    panel.innerHTML = await TextEditor.enrichHTML(curse.description || "", {
+      async: true, secrets: false, documents: true, relativeTo: item
+    });
+    return;
+  }
   const enriched = await TextEditor.enrichHTML(curse.description || "", {
     async: true,
     secrets: game.user.isGM,
@@ -928,12 +955,9 @@ async function injectCurseDescriptionTab(sheet, root, item) {
     panel.className = "tab description-group flexcol pf1e-ru-curse-description";
     panel.dataset.group = "description";
     panel.dataset.tab = "curse";
-    let curseEditorContent = null;
-    if (game.user.isGM) {
-      const editor = createCurseRichEditor(sheet, item, enriched);
-      curseEditorContent = editor.querySelector(".editor-content");
-      panel.append(editor);
-    } else panel.innerHTML = `<div class="pf1e-ru-curse-description-player">${enriched}</div>`;
+    const editor = createCurseRichEditor(sheet, item, enriched);
+    const curseEditorContent = editor.querySelector(".editor-content");
+    panel.append(editor);
     nativeBody.append(panel);
     link.addEventListener("click", (event) => {
       event.preventDefault();
@@ -946,32 +970,7 @@ async function injectCurseDescriptionTab(sheet, root, item) {
     for (const nativeLink of nativeNav.querySelectorAll("a.item:not(.pf1e-ru-curse-description-link)")) {
       nativeLink.addEventListener("click", () => panel.classList.remove("active"));
     }
-    return;
   }
-
-  const normal = primary.querySelector(":scope > .description-container") ?? primary.firstElementChild;
-  if (!normal) return;
-  const nav = document.createElement("nav");
-  nav.className = "sheet-navigation tabs subtabs description pf1e-ru-player-curse-tabs";
-  nav.innerHTML = '<a class="item active" data-ru-tab="identified">Опознано</a><a class="item" data-ru-tab="curse">Проклято</a>';
-  primary.insertBefore(nav, normal);
-  const panel = document.createElement("section");
-  panel.className = "pf1e-ru-curse-description pf1e-ru-curse-description-player";
-  panel.innerHTML = enriched;
-  panel.hidden = true;
-  primary.append(panel);
-  nav.querySelector('[data-ru-tab="identified"]')?.addEventListener("click", (event) => {
-    event.preventDefault();
-    normal.hidden = false;
-    panel.hidden = true;
-    nav.querySelectorAll("a.item").forEach((entry) => entry.classList.toggle("active", entry === event.currentTarget));
-  });
-  nav.querySelector('[data-ru-tab="curse"]')?.addEventListener("click", (event) => {
-    event.preventDefault();
-    normal.hidden = true;
-    panel.hidden = false;
-    nav.querySelectorAll("a.item").forEach((entry) => entry.classList.toggle("active", entry === event.currentTarget));
-  });
 }
 
 async function injectItemCurseControls(sheet, html) {
@@ -1196,10 +1195,33 @@ function injectActorFastHealingControl(root, actor) {
   target.append(button);
 }
 
-function injectRenderedActorSheetTools(sheet) {
+function restoreInventoryActions(sheet,root,actor) {
+  if (game.user.isGM || game.system.id !== "pf1" || !root?.querySelectorAll) return;
+  for (const cell of root.querySelectorAll(".item[data-item-id] .item-actions")) {
+    if (cell.querySelector("a.item-action")) continue;
+    const item = actor.items.get(cell.closest(".item[data-item-id]").dataset.itemId);
+    if (!item || (isItemIdentified(item) && !getCurseData(item).cursed)) continue;
+    if (!item.hasAction && !item.getScriptCalls?.("use")?.length) continue;
+    const button = document.createElement("a");
+    button.className = "item-control item-action action roll";
+    button.dataset.tooltip = "PF1.UseItem";
+    button.setAttribute("aria-label","Использовать");
+    button.innerHTML = '<i class="fa-solid fa-dice-d20"></i>';
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = actor.items.get(item.id);
+      if (current && canManageActor(actor)) current.use({ev:event,token:sheet.token});
+    });
+    (cell.querySelector(".item-attack,div.item-action") ?? cell).append(button);
+  }
+}
+
+function injectRenderedActorSheetTools(sheet,html) {
   const actor = getActorFromSheet(sheet);
   if (!isSupportedActor(actor) || isPartyActor(actor) || !canManageActor(actor)) return;
   const root = sheet?.element?.[0] ?? sheet?.element;
+  restoreInventoryActions(sheet,html?.[0] ?? html ?? root,actor);
   injectActorInventoryIdentification(root, actor);
   injectActorFastHealingControl(root, actor);
   const header = root?.querySelector?.(".window-header");
