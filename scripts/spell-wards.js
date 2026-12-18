@@ -76,7 +76,7 @@ Hooks.on("renderActorSheet",(sheet,html)=>{
   const bonus={};
   for(const w of active){
     if(w.kind==="resist")bonus[w.energy]=(bonus[w.energy] ?? 0)+w.max;
-    if(w.kind==="immune")tag("di",targets[w.energy],w.name);
+    if(w.kind==="immune")tag("di",w.energy==="precision"?"Точный урон":targets[w.energy],w.name);
     if(w.kind==="vulnerable")tag("dv",targets[w.energy],w.name);
     if(w.kind==="half")tag("eres",targets[w.energy]+" × ½",w.name);
     if(w.kind==="dr" || w.dr)tag("dr",(w.kind==="resist"?w.dr:w.max)+"/магия",w.name);

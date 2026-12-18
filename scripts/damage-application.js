@@ -5,7 +5,8 @@ import "./silver-weapon-damage.js";
 import { spellResistanceSource, checkSpellResistance, resistanceLabel } from './spell-resistance.js';
 import { MODULE, ALIGNMENTS, materialConfig, escapeHTML as esc } from "./special-materials.js";
 import { MATERIALS } from "./special-materials-data.js";
-import { calculateDamage, componentsFromRolls, applyToHealth } from "./damage-rules.js";
+import { preparePrecisionDefense } from "./precision-immunity.js";
+import { calculateDamage, componentsFromRolls, applyToHealth, hasRollType } from "./damage-rules.js";
 import { focusToken, bindTokenHover } from "./token-navigation.js";
 import { activeWards, addWardTraits, pools, poolChanges } from "./spell-wards.js";
 import "./afflictions.js";
@@ -61,8 +62,29 @@ const health = actor => {
 const sameHealth = (a, b) => ["value", "temp", "nonlethal", "max"].every(k => a[k] === b[k]);
 const healthUpdate = hp => Object.fromEntries(["value", "temp", "nonlethal"].map(k => [`system.attributes.hp.${k}`, hp[k]]));
 
+const ghostTouchNames = new Set(["призрачное касание", "призрачного касания", "ghost touch"]);
+function hasGhostTouch(weapon) {
+  const effects = materialConfig(weapon).otherEffects;
+  return Array.isArray(effects) && effects.some(effect =>
+    String(effect?.name ?? "").toLowerCase().split("/").some(part =>
+      ghostTouchNames.has(part.trim().replace(/\s+/g, " "))));
+}
+
+function usesGhostTouch(item, actor) {
+  if (item.type === "weapon") return hasGhostTouch(item);
+  if (item.type !== "attack" || item.system?.subType !== "weapon" || !item.id) return false;
+  // PF1 records the link on the weapon when it creates a separate attack.
+  for (const weapon of actor.items ?? []) {
+    if (weapon.type !== "weapon") continue;
+    const links = weapon.system?.links?.children;
+    if (links?.some(link => link.id === item.id || (item.uuid && link.uuid === item.uuid)) && hasGhostTouch(weapon)) return true;
+  }
+  return false;
+}
+
 export function snapshotAction(use) {
   const action = use.action, item = use.item;
+  const ghostTouch = usesGhostTouch(item, use.actor);
   const align = action._pf1ruAlignments ?? flag(item, "alignments") ?? {};
   const enhancementChanges = item.getContextChanges?.("wdamage")?.filter(c => c.modifier === "enh").map(c => Number(c.value) || 0) ?? [];
   return {
@@ -76,6 +98,7 @@ export function snapshotAction(use) {
       return {
         weapon: ["mwak", "rwak"].includes(action.data.actionType) && item.type !== "spell",
         ranged: action.data.actionType === "rwak",
+        ...(ghostTouch ? { ghostTouch: true } : {}),
         healing: Boolean(atk.isHealing), nonlethal: Boolean(atk.nonlethal),
         enhancement: Math.max(Number(action.enhancementBonus) || 0, Number(ammo?.system.enh) || 0, ...enhancementChanges),
         material: materialConfig(ammo ?? item).id ?? "",
@@ -145,7 +168,9 @@ export function actorDefenses(actor) {
     if (material?.resistance) append("eres", { amount: 2, types: [material.resistance], operator: true });
   }
   addWardTraits(traits,activeWards(actor));
+  const precisionOnlyFromIncorporeal = preparePrecisionDefense(actor,traits,races);
   return { dr: traits.dr, eres: traits.eres, di: traits.di, dv: traits.dv,
+    ...(precisionOnlyFromIncorporeal ? { precisionOnlyFromIncorporeal: true } : {}),
     wardBonus:traits.wardBonus, halfTypes:traits.halfTypes, nonlethalImmune: undead, wards:pools(actor) };
 }
 
@@ -175,24 +200,28 @@ export function resultFor(attack, traits, mode, amount) {
   const critical = ["critical", "criticalHalf", "criticalOneAndHalf"].includes(mode);
   if (critical && !attack.critDamage.length) throw new Error("В этой атаке нет броска критического урона.");
   const original = critical ? [...attack.damage, ...attack.critDamage] : attack.damage;
-  const reduced = attack.halfWeapon && !attack.healing ? weaponDamageParts(original) : null;
+  if (attack.ghostTouch && traits.precisionOnlyFromIncorporeal) {
+    traits = { ...traits, di: { ...traits.di, value: traits.di.value.filter(type => type !== "precision") } };
+  }
+  const blockPrecision=traits.di?.value?.includes("precision");
+  // Keep the fractional carry from blocked dice out of the weapon's ordinary damage.
+  const ordered=blockPrecision&&attack.halfWeapon ? [...original].sort((a,b)=>Number(hasRollType(a,"precision"))-Number(hasRollType(b,"precision"))) : original;
+  const reduced = attack.halfWeapon && !attack.healing ? weaponDamageParts(ordered) : null;
   const rolls = reduced?.rolls ?? original;
   const nonlethal = attack.nonlethal || Boolean(reduced?.minimum);
   const multiplier = ["oneAndHalf", "criticalOneAndHalf"].includes(mode) ? 1.5 : 1;
   try {
-    const result = calculateDamage({ components: componentsFromRolls(rolls, nonlethal), source: attack, traits, half: ["half", "criticalHalf"].includes(mode), multiplier });
+    const result = calculateDamage({ components: componentsFromRolls(rolls, nonlethal, blockPrecision), source: attack, traits, half: ["half", "criticalHalf"].includes(mode), multiplier });
     if (reduced) result.details.unshift(reduced.minimum ? "Половина урона · минимум 1 нелетального урона." : "Половина урона до защиты цели · "+reduced.total);
     return result;
   } catch (error) {
     const totals = rolls.map(r => Number(r.total));
     if (totals.some(n => !Number.isFinite(n))) throw error;
-    const components = rolls.map((roll, i) => {
-      try { return componentsFromRolls([roll], nonlethal)[0]; }
-      catch { return { amount: totals[i], types: ["untyped"], nonlethal }; }
-    });
-    const result = calculateDamage({ components: components.map(p => ({ ...p, types: ["untyped"] })), source: attack,
-      traits: traits.nonlethalImmune ? { di: { value: ["nonlethal"] } } : {}, half: ["half", "criticalHalf"].includes(mode), multiplier });
-    result.details.unshift("Урон или защита не распознаны: применён обычный результат броска без автоматических поправок защит.");
+    // An unsupported defense must never reintroduce a blocked precision row.
+    const components = rolls.map((roll,i)=>({amount:totals[i],types:blockPrecision&&hasRollType(roll,"precision")?["precision"]:["untyped"],nonlethal:nonlethal||hasRollType(roll,"nonlethal")}));
+    const value = [...(traits.nonlethalImmune?["nonlethal"]:[]),...(blockPrecision?["precision"]:[])];
+    const result = calculateDamage({ components, source: attack, traits:{di:{value}}, half: ["half", "criticalHalf"].includes(mode), multiplier });
+    result.details.unshift("Некоторые типы урона или защиты не распознаны. Проверьте итог списания.");
     return result;
   }
 }
@@ -206,7 +235,7 @@ const targetImage = row => {
 const damageSummary = row => {
   if (!row.result || row.mode === "undo") return "";
   const r = row.result;
-  return `<div class="pf1ru-damage-summary">${r.drBypassed ? '<div>СУ <span class="pf1ru-damage-bypassed">преодолено</span></div>' : ''}<div>Нанесено урона: <strong>${Math.max(0, r.lethal + r.nonlethal - (r.tempAbsorbed ?? 0))}</strong>${r.nonlethal ? ` (нелетальный: ${r.nonlethal})` : ''}</div>${r.absorbed > 0 ? `<div><span class="pf1ru-damage-absorbed">Поглощено</span>: ${r.absorbed}</div>` : ''}${r.tempAbsorbed > 0 ? `<div><span class="pf1ru-damage-absorbed">Поглощено</span> временными ОЗ: ${r.tempAbsorbed}</div>` : ''}</div>`;
+  return `<div class="pf1ru-damage-summary">${r.drBypassed ? '<div>СУ <span class="pf1ru-damage-bypassed">преодолено</span></div>' : ''}<div>Нанесено урона: <strong>${Math.max(0, r.lethal + r.nonlethal - (r.tempAbsorbed ?? 0))}</strong>${r.nonlethal ? ` (нелетальный: ${r.nonlethal})` : ''}</div>${r.absorbed > 0 ? `<div><span class="pf1ru-damage-absorbed">Поглощено</span>: ${r.absorbed}${r.precisionAbsorbed ? ` (точный урон: ${r.precisionAbsorbed})` : ""}</div>` : ''}${r.tempAbsorbed > 0 ? `<div><span class="pf1ru-damage-absorbed">Поглощено</span> временными ОЗ: ${r.tempAbsorbed}</div>` : ''}</div>`;
 };
 export const receiptContent = record => `<section class="pf1ru-damage-receipt"><h3>Урон по целям</h3>
   ${record.rows.map((row, i) => `<div class="pf1ru-damage-target"><div class="pf1ru-damage-heading">${targetImage(row)}<span><strong>${esc(row.name)}</strong>: ${row.error ? esc(row.error) + (row.result ? ` Последнее подтверждённое списание: ${row.result.lethal + row.result.nonlethal}.` : "") : esc(modes[row.mode])}</span></div>

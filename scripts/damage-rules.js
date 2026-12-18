@@ -9,7 +9,7 @@ const aliases = {
   acid: ["кислота", "кислоте"], sonic: ["звук", "звуковой", "звуку"],
   force: ["сила", "силовой"], positive: ["позитивный", "положительная энергия"],
   negative: ["негативный", "отрицательная энергия"], untyped: ["без типа"],
-  precision: ["точный", "точный урон"], nonlethal: ["нелетальный", "несмертельный"],
+  precision: ["точный", "точный урон", "урон за точность", "точному урону", "precision damage", "precision-based damage"], nonlethal: ["нелетальный", "несмертельный"],
   coldIron: ["cold iron", "coldiron", "холодное железо", "холодным железом"],
   silver: ["серебро", "алхимическое серебро", "alchemical silver", "mithral", "мифрал"],
   adamantine: ["адамантин", "адамантиновый"], magic: ["магия", "магическое", "магический", "magical"],
@@ -85,10 +85,16 @@ export function bypassProperties(source = {}) {
   return props;
 }
 export const matches = (clauses, properties) => clauses.some(group => group.every(key => key !== "-" && properties.has(key)));
-export function componentsFromRolls(rolls, nonlethal = false) {
+function rollTypes(r) {
+  const type=r.options?.damageType??{};
+  if(typeof type==="string")return splitEntries(type);
+  const values=Array.isArray(type)?type:type.values;
+  return [...(Array.isArray(values)||values instanceof Set?values:splitEntries(values)),...splitEntries(type.custom)];
+}
+export const hasRollType = (roll,type) => rollTypes(roll).some(v=>damageKey(v)===type);
+export function componentsFromRolls(rolls, nonlethal = false, blockPrecision = false) {
   return rolls.map(r => {
-    const type = r.options?.damageType ?? {};
-    const types = [...(type.values ?? []), ...splitEntries(type.custom)].map(v => {
+    const types = blockPrecision && hasRollType(r,"precision") ? ["precision"] : rollTypes(r).map(v => {
       const k = damageKey(v);
       if (![...PHYSICAL, ...ENERGY, "force", "positive", "negative", "untyped", "precision", "nonlethal"].includes(k)) throw new Error(`Не распознан тип урона: «${v}». Введите итоговый урон вручную.`);
       return k;
@@ -131,6 +137,14 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
   const wave = strongestWard(wards.filter(w => w.kind === "wave"));
   const spent = {};
   const groups = new Map();
+  // Precision is a modifier on one damage row. It cannot supply a damage
+  // type for DR bypass or consume a shield when the target ignores that row.
+  let blocked=0;
+  if(immune.has("precision"))components=components.filter(p=>{
+    if(!p.types?.includes("precision"))return true;
+    blocked+=Math.max(0,p.amount);
+    return false;
+  });
   const primaryTypes = components.find(p => p.types?.some(t => PHYSICAL.includes(t)))?.types.filter(t => PHYSICAL.includes(t)) ?? [];
   for (const part of components) {
     const types = [...new Set(part.types ?? ["untyped"])];
@@ -150,7 +164,7 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
   }
   let original = parts.reduce((n, p) => n + p.amount, 0);
   // PF1's minimum weapon damage is one point of nonlethal damage.
-  if (original < 1 && source.weapon) {
+  if (parts.length && original < 1 && source.weapon) {
     parts.splice(0, parts.length, { amount: 1, types: parts[0]?.types ?? ["untyped"], nonlethal: true }); original = 1;
   }
   for (const p of parts) p.amount = Math.max(0, p.amount);
@@ -167,7 +181,9 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     details.push(`${ward.name} · −${amount}, осталось ${ward.current-amount} из ${ward.max}`);
   }
   if (scale === 1.5) details.push('Исходный урон умножен на 1,5 с округлением вниз до применения защит.');
-  let absorbed = 0, drBypassed = false;
+  const precisionAbsorbed=Math.floor((original+blocked)*scale)-Math.floor(original*scale);
+  if(precisionAbsorbed)details.push(`Невосприимчивость к точному урону · −${precisionAbsorbed}`);
+  let absorbed = precisionAbsorbed, drBypassed = false;
   // Halve a matching damage type once, carrying fractions across dice of that type.
   const halves = new Set(traits.halfTypes ?? []);
   const fractions = new Map();
@@ -258,7 +274,7 @@ export function calculateDamage({ components, source = {}, traits = {}, half = f
     p.amount = Math.floor(value); remainders.set(key, value - p.amount);
     if (p.amount !== before) details.push(`Задета уязвимость (${matchingTypes(vulnerable, p.types)}): +${p.amount - before}`);
   }
-  return { original, absorbed, drBypassed, ...(Object.keys(spent).length ? {spent} : {}), lethal: parts.filter(p => !p.nonlethal).reduce((n, p) => n + p.amount, 0),
+  return { original: original+blocked, absorbed, ...(precisionAbsorbed?{precisionAbsorbed}:{}), drBypassed, ...(Object.keys(spent).length ? {spent} : {}), lethal: parts.filter(p => !p.nonlethal).reduce((n, p) => n + p.amount, 0),
     nonlethal: parts.filter(p => p.nonlethal).reduce((n, p) => n + p.amount, 0), details };
 }
 export function applyToHealth(hp, damage) {

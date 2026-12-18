@@ -20,7 +20,7 @@ const presets={
   custom:{name:"Своё",kind:"energy",energy:targets,value:10,note:"Выберите тип урона и свой эффект. Для расходуемого щита укажите максимум и остаток."}
 };
 const kinds={energy:"Расходуемый щит",resist:"Устойчивость",half:"Половина урона",immune:"Иммунитет",vulnerable:"Уязвимость"};
-const customNotes={energy:"Сначала расходуется щит, затем применяется постоянная защита.",resist:"Прибавляется к постоянной защите от выбранного типа урона.",half:"Вдвое уменьшает урон выбранного типа.",immune:"Полностью блокирует урон выбранного типа после расходования щита.",vulnerable:"Увеличивает оставшийся урон выбранного типа в полтора раза."};
+const customNotes={energy:"Сначала расходуется щит, затем применяется постоянная защита.",resist:"Прибавляется к постоянной защите от выбранного типа урона.",half:"Вдвое уменьшает урон выбранного типа.",immune:"Точный урон блокируется без расхода щита. Для остальных типов сначала расходуется щит.",vulnerable:"Увеличивает оставшийся урон выбранного типа в полтора раза."};
 const legacy={resistGroup:"resist",protectGroup:"protect",stoneGroup:"stone",arrowsGroup:"arrows"};
 const keyFor=id=>Object.hasOwn(legacy,id)?legacy[id]:id;
 export function isPool(spell){return ["physical","energy","wave"].includes(spell.kind);}
@@ -29,7 +29,7 @@ export function resolveSpell(config){
   if(!Object.hasOwn(presets,key))return null;
   if(key!=="custom")return presets[key];
   const kind=Object.hasOwn(kinds,config.kind)?config.kind:"energy";
-  return {...presets.custom,kind,energy:kind==="resist"?energies:targets,note:customNotes[kind]};
+  return {...presets.custom,kind,energy:kind==="resist"?energies:kind==="immune"?{...targets,precision:"Точный урон"}:targets,note:customNotes[kind]};
 }
 function choices(entries,selected){
   return Object.entries(entries).map(([id,label])=>'<option value="'+id+'" '+(id===selected?"selected":"")+'>'+label+'</option>').join("");
