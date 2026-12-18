@@ -1,7 +1,7 @@
 import {MODULE as M,escapeHTML as esc} from "./special-materials.js";
 import {saveDetails,verifiedSave} from "./blind-saves.js";
 import {saves} from "./affliction-rules.js";
-import {registerClock,setting,effects,history,activeActors,request,act,guard} from "./affliction-engine.js";
+import {registerClock,setting,burning,effects,history,activeActors,request,act,guard} from "./affliction-engine.js";
 import {installConditions,refreshConditionIcons,preserveManual,displayName,concealed,visibleStatus} from "./affliction-status.js";
 import {candidates,droppedRow,ready,alchemicalEffect} from "./affliction-sources.js";
 
@@ -62,7 +62,7 @@ async function afterHit(source,record,indices) {
     const a=(await fromUuid(row.uuid))?.actor;
     if(a&&a.uuid===row.actorUuid)actors.push(a);
   }
-  if(!actors.length)return;
+  if(!actors.length||src.choices.every(c=>c.kind==="fire")&&actors.every(burning))return;
   const event=hitKey(source,record.index);
   if(flask)return directHit(actors,src.choices[0],event,record.rows.length>1);
   if(src.choices.length!==1||!ready(src.choices[0]))return picker(actors,src.choices,event,src.actor);

@@ -1,3 +1,8 @@
+import {chooseSpeaker,mailDialog,speakerField,speakerLabel} from "./mail-speaker.js";
+import {forReaders,displayDice} from "./mail-dice.js";
+import {bindSelection,paintSelection} from "./mail-selection.js";
+import {groups,group,groupId,isMember,processGroup,groupDialog,groupInfo,currentMembers,leaveGroup,reconcileGroup,deleteGroup,manageGroups} from "./mail-groups.js";
+import {registerMailRolls,rollDialog} from "./mail-rolls.js";
 import {stage, pack, discard, clipboardImage, category, clearPreviewCache, registerFileLimits, fileLimit, checkFileSize} from "./mail-files.js";
 import {VoiceRecording,listMicrophones,transcribe} from "./mail-voice.js";
 import {voiceTime, tones, emojis, esc, avatar, who, summary, picker, bubble, preview, showTranscript, messageActions, emojiButtons, attachmentBlob, clearMedia, releaseMedia, positionLauncher, dragLauncher, scatterLetter} from "./mail-ui.js";
@@ -6,17 +11,23 @@ const setting = key => game.settings.get(MODULE, key);
 const flag = (doc, key) => doc?.getFlag(MODULE, key);
 let app, state, storageKey, sending, auditId;
 const reading = new Set();
+// Private breakdowns stay on the original sender's client, outside the shared journal.
+const localRolls=new Map();
 const auditEnabled = () => game.user.isGM && setting("mailGMArchive");
 const making = new Map();
 const requested = new Set();
 
 function belongs(journal, from, to) {
   const members = flag(journal, "conversation");
-  return Array.isArray(members) && members.length === 2 && from !== to && members.includes(from) && members.includes(to) &&
+  return !flag(journal,"mailGroup") && Array.isArray(members) && members.length === 2 && from !== to && members.includes(from) && members.includes(to) &&
     journal.ownership.default === 0 && members.every(id => journal.ownership[id] === 3) &&
     Object.entries(journal.ownership).every(([id, level]) => !level || members.includes(id) || game.users.get(id)?.isGM);
 }
 function threads(from, to) {
+  if(to?.startsWith("group-")){
+    const j=group(to);
+    return j&&isMember(j,from)?[j]:[];
+  }
   return game.journal.filter(journal => belongs(journal, from, to));
 }
 function save() {
@@ -28,25 +39,29 @@ function initState() {
   try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
   state = { contact: "", muted: {}, read: {}, drafts: {}, files: {}, replies: {}, outbox: [], ...saved };
 }
+function cutoff(peer){return Number(flag(game.user,"mailRemoved")?.[peer]??0);}
 function rows(peer, sourceJournals = threads(game.user.id, peer)) {
-  const messages = [];
+  const messages = [], removed=peer?cutoff(peer):0;
   for (const journal of sourceJournals) for (const page of journal.pages) {
     const data = flag(page, "letter");
     if (!data || !flag(journal,"conversation").includes(data.from) || typeof data.body !== "string") continue;
-    messages.push({ ...data, id: page.id, key: journal.id + "." + page.id, page, time: page._stats?.createdTime || data.time });
+    if(removed&&(page._stats?.createdTime??data.time??0)<=removed)continue;
+    const read=flag(journal,"mailGroup") ? (data.from===game.user.id?
+      currentMembers(journal).every(id=>id===data.from||data.readers?.[id]):!!data.readers?.[game.user.id]):data.read;
+    messages.push({ ...data, dice:data.from===game.user.id&&localRolls.get(data.nonce)||data.dice, read,id: page.id, key: journal.id + "." + page.id, page, time: page._stats?.createdTime || data.time });
   }
-  messages.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+  messages.sort((a,b)=>(a.batchTime??a.time)-(b.batchTime??b.time)||(a.order??0)-(b.order??0)||a.id.localeCompare(b.id));
   return messages;
 }
 function unread(peer, messages) {
   const cursor = state.read[peer];
-  return messages.filter(m => m.from === peer && !m.read && (!cursor || m.time > cursor.time || (m.time === cursor.time && !cursor.ids.includes(m.id))));
+  return messages.filter(m => m.from !== game.user.id && !m.read && (!cursor || m.time > cursor.time || (m.time === cursor.time && !cursor.ids.includes(m.id))));
 }
 async function acknowledge(messages) {
   if (auditId || !viewIsOpen() || !messages.length) return;
   const byJournal=new Map();
   for (const row of messages) {
-    if (!row.page || row.from!==state.contact || row.read || reading.has(row.key)) continue;
+    if (!row.page || row.from===game.user.id || row.read || reading.has(row.key)) continue;
     reading.add(row.key);
     const journal=row.page.parent;
     if (!byJournal.has(journal)) byJournal.set(journal,[]);
@@ -54,13 +69,13 @@ async function acknowledge(messages) {
   }
   for(const [journal, items] of byJournal) {
     try {
-      await journal.updateEmbeddedDocuments("JournalEntryPage",items.map(row=>({_id:row.id,["flags."+MODULE+".letter.read"]:true})));
+      await journal.updateEmbeddedDocuments("JournalEntryPage",items.map(row=>({_id:row.id,["flags."+MODULE+".letter."+(flag(journal,"mailGroup")?"readers."+game.user.id:"read")]:true})));
     } catch (error) {console.warn(MODULE,"Статус прочтения",error);}
     finally {for(const row of items) reading.delete(row.key);}
   }
 }
 function participants() {
-  return game.users.filter(u => u.id !== game.user.id).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  return [...groups(),...game.users.filter(u => u.id !== game.user.id)].sort((a, b) => a.name.localeCompare(b.name, "ru"));
 }
 function ensureThread(from, to) {
   if (!game.users.get(from) || !game.users.get(to) || from === to) return;
@@ -79,6 +94,7 @@ async function threadFor(peer) {
   const from = game.user.id;
   const existing = threads(from, peer)[0];
   if (existing) return existing;
+  if(peer.startsWith("group-"))throw Error("Группа недоступна.");
   const gm = game.users.activeGM;
   if (gm?.id === from || (!gm && JournalEntry.canUserCreate(game.user))) return ensureThread(from, peer);
   if (gm && !requested.has(peer)) {
@@ -108,10 +124,17 @@ function deliver() {
           const attachment = await pack(msg.file);
           if (!state.outbox.some(entry=>entry.nonce===msg.nonce)) continue;
           if(attachment)checkFileSize(attachment.size);
+          const readers=flag(journal,"conversation").map(id=>game.users.get(id)).filter(Boolean);
+          if(groupInfo(journal))readers.push({id:"future-member",isGM:false});
+          const dice=forReaders(msg,readers);
+          if(dice?.some((d,i)=>d.redacted&&!msg.dice[i].redacted)){
+            localRolls.set(msg.nonce,msg.dice);
+            if(localRolls.size>500)localRolls.delete(localRolls.keys().next().value);
+          }
           const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
             _id: msg.nonce, name: "Сообщение", type: "text", flags: { [MODULE]: { letter: {
               nonce: msg.nonce, body: msg.body, time: msg.time, from: game.user.id,
-              persona: msg.persona, reply:msg.reply, quote:msg.quote, forward:msg.forward, attachment
+              persona: msg.persona, reply:msg.reply, quote:msg.quote, forward:msg.forward, dice, order:msg.order, batchTime:msg.batchTime, attachment
             } } }
           }], { keepId: true, renderSheet: false });
           if (!created.length) throw new Error("Сервер не подтвердил запись сообщения.");
@@ -158,9 +181,13 @@ function launcher() {
 
 function refresh() {
   if (!state) return;
-  const contacts = participants();
-  if (!contacts.some(u => u.id === state.contact)) state.contact = contacts[0]?.id ?? "";
-  const history = new Map(contacts.map(u => [u.id, rows(u.id)]));
+  const people=participants();
+  const history=new Map(people.map(u=>[u.id,rows(u.id)]));
+  const contacts=people.filter(u=>u.group||!cutoff(u.id)||history.get(u.id).length||state.outbox.some(m=>m.to===u.id)||state.reopened===u.id);
+  if (!contacts.some(u => u.id === state.contact)) {
+    app?.cancelVoice();
+    state.contact = contacts[0]?.id ?? "";
+  }
   const audit = auditEnabled() && auditId && game.journal.get(auditId);
   if (!audit) auditId=null;
   const messages = audit ? rows(null,[audit]) : history.get(state.contact) ?? [];
@@ -179,6 +206,26 @@ function refresh() {
 }
 
 
+function ownLetter(row){
+  return row.from===game.user.id&&row.page.parent?.pages.has(row.id)&&flag(row.page,"letter")?.from===game.user.id;
+}
+// The thread is shared so each reader can acknowledge, pin and react.
+// Only the sender may change the contents or remove an individual letter.
+Hooks.on("preUpdateJournalEntryPage",(page,change)=>{
+  const data=flag(page,"letter");
+  if(!data||!flag(page.parent,"conversation"))return;
+  const delta=foundry.utils.expandObject(change).flags?.[MODULE];
+  if(!delta)return;
+  if(Object.hasOwn(delta,"-=letter"))return false;
+  const patch=delta.letter;
+  if(patch===undefined)return;
+  if(!patch||typeof patch!=="object"||Object.hasOwn(patch,"-=from")||("from" in patch&&patch.from!==data.from))return false;
+  if(data.from!==game.user.id&&Object.keys(patch).some(k=>!["read","readers","reactions","pinned","words"].includes(k)))return false;
+});
+Hooks.on("preDeleteJournalEntryPage",page=>{
+  const data=flag(page,"letter");
+  if(data&&flag(page.parent,"conversation")&&data.from!==game.user.id)return false;
+});
 class Messenger extends Application {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions,{id:"pf1ru-messenger",title:"Личные сообщения",
@@ -239,18 +286,21 @@ class Messenger extends Application {
       save();
     }
     this.foldedView=null;
+    this.selectedKeys.clear();
     this.historyResize?.disconnect();
     this.cancelVoice();
     this.observer?.disconnect(); this.events?.abort(); clearMedia(); this.entries=null; this.filter="";this.localWords?.clear();
     this.closePromise=super.close(options);
     try {await this.closePromise;} finally {this.closePromise=null;}
   }
+  selectedKeys=new Set();
   switchTo(id, audit=false) {
+    this.selectedKeys.clear();
     if (audit && !auditEnabled()) return;
     if(id!==state.contact || audit)this.cancelVoice();
     this.root.querySelector(".mail-emoji").hidden=true;
     if (audit) auditId=id;
-    else {auditId=null;state.contact=id;save();}
+    else {auditId=null;state.contact=id;state.reopened=cutoff(id)?id:null;save();}
     this.filter="";
     this.root.querySelector('[name="findMessage"]').value="";
     this.setSearch(false);
@@ -298,7 +348,7 @@ class Messenger extends Application {
     const seen=[];
     for(const li of list.children) {
       const row=this.entries.get(li.dataset.key);
-      if(!row || row.from!==state.contact || row.read || li.classList.contains("vanishing")) continue;
+      if(!row || row.from===game.user.id || row.read || li.classList.contains("vanishing")) continue;
       const r=li.getBoundingClientRect();
       if(complete || (r.bottom>rect.top && r.top<rect.bottom)) seen.push(row);
     }
@@ -404,7 +454,11 @@ class Messenger extends Application {
     this.syncContacts();
     this.bindLeftResize(this.element[0]);
     this.historyResize?.disconnect();
-    this.historyResize=new ResizeObserver(()=>this.syncBottomButton());
+    this.historyResize=new ResizeObserver(()=>{
+      this.syncBottomButton();
+      const height=this.root?.clientHeight;
+      if(height)root.style.setProperty("--mail-panel-height",height+"px");
+    });
     this.historyResize.observe(root.querySelector("ol"));
     // Attachment previews can grow after the list itself has reached its final height.
     root.querySelector("ol").addEventListener("load",()=>this.syncBottomButton(),true);
@@ -435,6 +489,10 @@ class Messenger extends Application {
     },{signal:this.events.signal,capture:true});
     root.addEventListener("keydown",e=>{
       if(e.key!=="Escape")return;
+      if(this.selectedKeys.size){
+        this.selectedKeys.clear();this.dismissMenus();paintSelection(this);
+        e.preventDefault();e.stopPropagation();return;
+      }
       const emojis=root.querySelector(".mail-emoji");
       if(!emojis.hidden){emojis.hidden=true;body.focus();e.preventDefault();e.stopPropagation();return;}
       const menu=root.querySelector(".mail-choices:not([hidden])");
@@ -449,6 +507,12 @@ class Messenger extends Application {
       else return;
       e.preventDefault();e.stopPropagation();
     });
+    root.querySelector("[data-people]").addEventListener("contextmenu",e=>{
+      const btn=e.target.closest("[data-peer-id]");
+      if(!btn)return;
+      e.preventDefault();e.stopPropagation();
+      this.openContactMenu(btn.dataset.peerId,e.clientX,e.clientY);
+    });
     root.querySelector("ol").addEventListener("contextmenu",e=>{
       const row=this.entries?.get(e.target.closest("li[data-key]")?.dataset.key);
       if(!row?.page || auditId)return;
@@ -462,6 +526,25 @@ class Messenger extends Application {
     });
     root.querySelector("ol").addEventListener("scroll",()=>{this.syncBottomButton();this.observeRead();},{passive:true});
     root.addEventListener("pointerup",()=>requestAnimationFrame(()=>this.observeRead()));
+    bindSelection(this);
+    const openRoll=e=>{
+      const total=e.target.closest('.mail-roll-result .dice-total[role="button"]');
+      if(!total||this.selectedKeys.size)return;
+      e.preventDefault();e.stopPropagation();
+      const list=total.closest(".pf1ru-conversation");
+      const atEnd=list.scrollHeight-list.clientHeight-list.scrollTop<3;
+      const expanded=total.nextElementSibling.classList.toggle("expanded");
+      total.setAttribute("aria-expanded",String(expanded));
+      total.title=expanded?"Свернуть подробности":"Показать подробности броска";
+      if(expanded){
+        const result=total.parentElement;
+        if(atEnd&&total.closest("li")===list.lastElementChild&&result.offsetHeight<list.clientHeight-32)list.scrollTop=list.scrollHeight;
+        else result.scrollIntoView({block:result.offsetHeight>list.clientHeight?"start":"nearest"});
+      }
+      this.syncBottomButton();
+    };
+    root.addEventListener("click",openRoll);
+    root.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")openRoll(e);});
     root.addEventListener("click",e=>{
       const btn=e.target.closest("button");if(!btn)return;
       if(btn.hasAttribute("data-section")){
@@ -495,10 +578,17 @@ class Messenger extends Application {
         return;
       }
       if(btn.dataset.act==="microphones"){run(()=>microphones(true));return;}
-      if(btn.hasAttribute("data-persona")){state.asActor=btn.dataset.persona;save();this.dismissMenus();refresh();body.focus();return;}
       if(btn.hasAttribute("data-filter")){this.filter=btn.dataset.filter;const compact=btn.closest(".mail-navigation.open");this.dismissMenus();refresh();root.querySelector(compact?".mail-menu-toggle":'[data-act="filters"]').focus();return;}
       if(btn.dataset.peerId) return this.switchTo(btn.dataset.peerId);
       if(btn.dataset.auditId) return this.switchTo(btn.dataset.auditId,true);
+      if(btn.hasAttribute("data-emotab")){
+        const panel=btn.closest(".mail-emoji,.mail-reactions");
+        const tab=Number(btn.dataset.emotab),top=panel.querySelector(".mail-emoji-tabs").scrollTop;
+        panel.innerHTML=emojiButtons(panel.matches(".mail-emoji")?"data-emoji":"data-reaction",tab);
+        panel.querySelector(".mail-emoji-tabs").scrollTop=top;
+        panel.querySelector('[aria-pressed="true"]').scrollIntoView({block:"nearest"});
+        return;
+      }
       if(btn.dataset.emoji){
         if(body.value.length-body.selectionEnd+body.selectionStart+btn.dataset.emoji.length<=body.maxLength){
           body.setRangeText(btn.dataset.emoji,body.selectionStart,body.selectionEnd,"end");body.oninput();
@@ -554,14 +644,19 @@ class Messenger extends Application {
     return actor ? {name:actor.name,img:actor.img,actor:actor.id} : {name:game.user.name,img:game.user.avatar};
   }
   actors() {
-    const actors=[game.user.character,...(globalThis.canvas?.tokens?.controlled??[]).map(t=>t.actor),
-      ...(game.actors?.filter(a=>a.type==="character" && a.isOwner) ?? [])];
-    return [...new Map(actors.filter(a=>a && (a.isOwner || game.user.isGM || a===game.user.character)).map(a=>[a.id,a])).values()];
+    const actors=new Map();
+    const add=a=>{
+      if(a&&!actors.has(a.id)&&(a.isOwner||game.user.isGM||a===game.user.character))actors.set(a.id,a);
+    };
+    add(game.user.character);
+    for(const token of globalThis.canvas?.tokens?.controlled??[])add(token.actor);
+    for(const a of game.actors)if(a.type==="character"||a.type==="npc")add(a);
+    return [...actors.values()];
   }
   enqueue(peer,data) {
     if(data.file)checkFileSize(data.file.size);
-    if (!game.users.get(peer) || (!game.users.get(peer).isGM && !game.user.can("MESSAGE_WHISPER"))) throw new Error("Нет права отправить сообщение этому пользователю.");
-    state.outbox.push({...data,to:peer,nonce:foundry.utils.randomID(),time:game.time.serverTime,persona:this.identity()});
+    if ((!game.users.get(peer)&&!group(peer)) || (!game.users.get(peer)?.isGM && !game.user.can("MESSAGE_WHISPER"))) throw new Error("Нет права отправить сообщение этому пользователю.");
+    state.outbox.push({...data,to:peer,nonce:foundry.utils.randomID(),time:game.time.serverTime,persona:data.persona??this.identity()});
     save();refresh();deliver();
   }
   send() {
@@ -581,8 +676,49 @@ class Messenger extends Application {
     else await row.page.setFlag(MODULE,key,emoji);
     this.dismissMenus();refresh();
   }
+  async forget(peer){
+    const j=group(peer);
+    const label=participants().find(u=>u.id===peer)?.name;
+    if(!label||auditId)return;
+    const question=j?"Вы выйдете из группы. Если вы последний участник, группа и вся переписка будут удалены.":"История исчезнет только у вас. Новое сообщение начнёт диалог заново.";
+    const until=game.time.serverTime;
+    const pending=state.outbox.filter(m=>m.to===peer).map(m=>m.nonce);
+    if(!await Dialog.confirm({title:j?"Выйти и удалить чат у себя?":"Удалить чат у себя?",content:"<p><b>"+esc(label)+"</b></p><p>"+question+"</p>"+(pending.length?"<p>Неотправленные сообщения будут отменены.</p>":""),defaultYes:false}))return;
+    if(j)await leaveGroup(j);
+    await game.user.setFlag(MODULE,"mailRemoved."+peer,until);
+    if(state.contact===peer){this.cancelVoice();this.selectedKeys.clear();}
+    if(state.reopened===peer)state.reopened=null;
+    const files=[state.files[peer],...state.outbox.filter(m=>pending.includes(m.nonce)).map(m=>m.file)];
+    state.outbox=state.outbox.filter(m=>!pending.includes(m.nonce));
+    for(const map of [state.files,state.drafts,state.replies,state.read,state.muted])delete map[peer];
+    delete state.windowView;
+    this.root.querySelector('[name="findContact"]').value="";
+    save();refresh();
+    await Promise.all(files.filter(Boolean).map(discard));
+  }
+  openContactMenu(peer,x,y){
+    if(!peer||auditId)return;
+    this.dismissMenus();
+    const j=group(peer),menu=this.root.querySelector(".mail-action-menu");
+    const action=(id,label,icon)=>'<button type="button" data-contact="'+esc(peer)+'" data-act="'+id+'"><i class="fas fa-'+icon+'"></i>'+label+'</button>';
+    menu.innerHTML=(j?action("members","Настройки группы","users"):"")+action("forget",j?"Выйти и удалить у себя":"Удалить чат у себя","trash")+
+      (j&&game.user.isGM?action("removeGroup","Удалить группу у всех","trash-alt"):"");
+    menu.hidden=false;
+    this.placeMenu(menu,x,y);
+    menu.firstElementChild.focus({preventScroll:true});
+  }
   async command(type,row,button) {
     const root=this.root,peer=state.contact, control=n=>root.querySelector(n);
+    if(type==="createGroup")return groupDialog(null,participants());
+    if(type==="manageGroups")return manageGroups();
+    if(button?.dataset.contact&&!auditId){
+      const target=button.dataset.contact;
+      this.dismissMenus();
+      if(type==="forget")return this.forget(target);
+      if(type==="removeGroup")return deleteGroup(group(target));
+      if(type==="members"&&group(target))return groupDialog(group(target),participants());
+    }
+    if(type==="members"&&!auditId&&group(peer)){this.dismissMenus();return groupDialog(group(peer),participants());}
     if(type==="bottom"){const list=control("ol");list.scrollTop=list.scrollHeight;this.syncBottomButton();this.observeRead();return;}
     const navigation=control(".mail-navigation");
     if(type==="navigation"){
@@ -601,7 +737,14 @@ class Messenger extends Application {
       this.dismissMenus();refresh();return;
     }
     if(type==="search"){this.setSearch(control(".mail-filter").hidden);refresh();return;}
-    if(type==="filters" || type==="persona"){
+    if(type==="persona"){
+      this.dismissMenus();
+      control(".mail-emoji").hidden=true;
+      return chooseSpeaker(this.actors(),state.asActor,actor=>{
+        state.asActor=actor?.id??"";save();refresh();control("textarea")?.focus();
+      });
+    }
+    if(type==="filters"){
       const menu=button.nextElementSibling,open=menu.hidden;
       if(!navigation.classList.contains("open"))this.dismissMenus();
       else {menu.hidden=true;button.setAttribute("aria-expanded","false");}
@@ -637,6 +780,24 @@ class Messenger extends Application {
       return;
     }
     if(auditId || !peer)return;
+    if(type==="unselect"){this.selectedKeys.clear();refresh();return;}
+    if(["sendSelected","copySelected","deleteSelected"].includes(type)){
+      const chosen=rows(peer).filter(r=>this.selectedKeys.has(r.key));
+      if(!chosen.length)return;
+      if(type==="sendSelected")return this.forwardMany(chosen);
+      if(type==="copySelected"){
+        await game.clipboard.copyPlainText(chosen.map(r=>r.body||r.dice?.map(d=>d.name+" · "+d.total).join("\n")||r.attachment?.name).join("\n"));
+      }else{
+        if(!chosen.every(ownLetter))return;
+        if(!await Dialog.confirm({title:"Удалить выбранные сообщения?",content:"<p>Ваши сообщения исчезнут у всех участников. Выбрано · "+chosen.length+"</p>",defaultYes:false}))return;
+        for(const j of new Set(chosen.map(r=>r.page.parent))){
+          const ids=chosen.filter(r=>r.page.parent===j&&ownLetter(r)).map(r=>r.id);
+          if(ids.length)await j.deleteEmbeddedDocuments("JournalEntryPage",ids);
+        }
+      }
+      this.selectedKeys.clear();refresh();return;
+    }
+    if(type==="dice")return rollDialog(this.actors(),state.asActor,participants().find(u=>u.id===peer)?.name,data=>this.enqueue(peer,data));
     if(type==="voice"){await this.toggleVoice();return;}
     if(type==="cancelVoice"){this.cancelVoice();refresh();return;}
     if(type==="mute"){state.muted[peer]=!state.muted[peer];save();refresh();return;}
@@ -644,9 +805,9 @@ class Messenger extends Application {
     if(type==="emoji"){const p=control(".mail-emoji");if(!p.childElementCount)p.innerHTML=emojiButtons("data-emoji");p.hidden=!p.hidden;return;}
     if(type==="cancelContext"){const ref=state.files[peer];delete state.files[peer];delete state.replies[peer];save();await discard(ref);refresh();return;}
     if(type==="clear"){
-      const list=rows(peer);
+      const list=rows(peer).filter(r=>r.from===game.user.id);
       const pending=state.outbox.filter(m=>m.to===peer);
-      const yes=await Dialog.confirm({title:"Удалить переписку?",content:"<p>Удалить сообщения и вложения у вас и у пользователя «"+esc(game.users.get(peer)?.name)+"»? Восстановить их из мессенджера будет невозможно.</p>",defaultYes:false});
+      const yes=await Dialog.confirm({title:"Удалить мои сообщения?",content:"<p>Все ваши сообщения и вложения в этой переписке исчезнут у всех участников. Сообщения собеседников сохранятся.</p>",defaultYes:false});
       if(!yes)return;
       const cancelled=new Set(pending.map(m=>m.nonce));
       state.outbox=state.outbox.filter(m=>!cancelled.has(m.nonce));save();
@@ -657,7 +818,7 @@ class Messenger extends Application {
       const keys=new Set(list.map(r=>r.key));
       // Only delete messages that existed when confirmation was requested.
       for (const journal of threads(game.user.id,peer)) {
-        const ids=rows(peer,[journal]).filter(r=>keys.has(r.key)||cancelled.has(r.nonce)).map(r=>r.id);
+        const ids=rows(peer,[journal]).filter(r=>r.from===game.user.id&&(keys.has(r.key)||cancelled.has(r.nonce))).map(r=>r.id);
         if(ids.length)await journal.deleteEmbeddedDocuments("JournalEntryPage",ids);
       }
       refresh();return;
@@ -678,16 +839,49 @@ class Messenger extends Application {
       state.replies[peer]=type==="quote" && fragment ? {key:row.key,text:fragment} : row.key;save();control("textarea").focus();
     }
     if(type==="pin")await row.page.setFlag(MODULE,"letter.pinned",!row.pinned);
-    if(type==="delete")await row.page.delete();
-    if(type==="forward"){
-      const dest=await picker(participants());if(!dest)return;
-      const f=row.attachment;
-      if(f)checkFileSize(f.size);
-      const file=f && await stage(new File([attachmentBlob(row)],f.name,{type:f.type}));
-      if(file && f.voice){file.voice=true;file.duration=f.duration;}
-      this.enqueue(dest,{body:row.body,file,forward:row.forward || who(row).name});this.switchTo(dest);return;
-    }
+    if(type==="delete"&&ownLetter(row))await row.page.delete();
+    if(type==="edit"&&ownLetter(row)&&!row.dice)this.editLetter(row);
+    if(type==="select"){this.selectedKeys.add(row.key);this.selectionAnchor=row.key;}
+    if(type==="forward")return this.forwardMany([row]);
     refresh();
+  }
+  editLetter(row){
+    let id=row.persona?.actor||"";
+    const actor=this.actors().find(a=>a.id===id);
+    const content='<div class="mail-edit">'+speakerField(actor??(id?row.persona:null))+'<textarea rows="6" maxlength="8000">'+esc(row.body)+'</textarea></div>';
+    mailDialog({title:"Изменить сообщение",content,render:root=>{
+      const trigger=root.querySelector("[data-choose-speaker]");
+      trigger.onclick=()=>chooseSpeaker(this.actors(),id,choice=>{
+        id=choice?.id??"";
+        trigger.innerHTML=speakerLabel(choice);
+        root.querySelector("textarea").focus();
+      });
+    },buttons:{
+      ok:{label:"Сохранить",callback:async html=>{
+        const el=html[0]??html,body=el.querySelector("textarea").value.trim();
+        if(!ownLetter(row)||(!body&&!row.attachment))return ui.notifications.warn("Нельзя сохранить пустое или удалённое сообщение.");
+        const actor=this.actors().find(a=>a.id===id);
+        if(id&&!actor)return ui.notifications.warn("Персонаж недоступен.");
+        const persona={name:actor?.name??game.user.name,img:actor?.img??game.user.avatar,actor:id||null};
+        const key="flags."+MODULE+".letter.";
+        await row.page.update({[key+"body"]:body,[key+"persona"]:persona,[key+"edited"]:Date.now()});
+      }},cancel:{label:"Отмена"}
+    }}).render(true);
+  }
+  async forwardMany(list){
+    if(!list.length||auditId)return;
+    const dest=await picker(participants());if(!dest)return;
+    const batchTime=game.time.serverTime;
+    for(const row of list)if(row.attachment)checkFileSize(row.attachment.size);
+    for(const [order,row] of list.entries()){
+      if(!row.page.parent.pages.has(row.id))continue;
+      const f=row.attachment;
+      const file=f&&await stage(new File([attachmentBlob(row)],f.name,{type:f.type}));
+      if(file&&f.voice){file.voice=true;file.duration=f.duration;}
+      const forward=typeof row.forward==="string"?{name:row.forward}:row.forward||who(row);
+      this.enqueue(dest,{body:row.body,file,dice:displayDice(row),forward,order,batchTime});
+    }
+    this.switchTo(dest);
   }
   async vanish(key) {
     const li=[...(this.root?.querySelectorAll?.("ol li[data-key]")??[])].find(el=>el.dataset.key===key);
@@ -702,8 +896,10 @@ class Messenger extends Application {
     const audit=auditId && game.journal.get(auditId);
     root.classList.toggle("audit-mode",Boolean(audit));
     this.syncContacts();
-    const users=contacts.filter(u=>u.name.toLocaleLowerCase().includes(q('[name="findContact"]').value.trim().toLocaleLowerCase()));
-    const contactHTML=users.map(u=>'<button type="button" class="mail-contact '+(!audit&&peer===u.id?"selected":"")+'" data-peer-id="'+esc(u.id)+'">'+avatar(u.avatar,u.color?.toString())+'<span>'+esc(u.name)+'</span>'+(counts.get(u.id)?'<b>'+counts.get(u.id)+'</b>':"")+'</button>').join("");
+    const search=q('[name="findContact"]').value.trim().toLocaleLowerCase();
+    const users=(search?participants():contacts).filter(u=>u.name.toLocaleLowerCase().includes(search));
+    q('[data-act="manageGroups"]').hidden=!game.user.isGM;
+    const contactHTML=users.map(u=>'<button type="button" class="mail-contact '+(!audit&&peer===u.id?"selected":"")+'" title="ПКМ · управление диалогом" data-peer-id="'+esc(u.id)+'">'+avatar(u.avatar,u.color?.toString())+'<span>'+esc(u.name)+'</span>'+(counts.get(u.id)?'<b>'+counts.get(u.id)+'</b>':"")+'</button>').join("");
     if(q("[data-people]")._markup!==contactHTML){q("[data-people]").innerHTML=contactHTML;q("[data-people]")._markup=contactHTML;}
     const archive=q("[data-audit]");archive.hidden=!auditEnabled();
     if(!archive.hidden){
@@ -711,8 +907,11 @@ class Messenger extends Application {
       const names=j=>flag(j,"conversation").map(id=>game.users.get(id)?.name??"Игрок").join(" / ");
       archive.innerHTML='<b>Обзор ГМ</b>'+pairs.filter(j=>names(j).toLowerCase().includes(q('[name="findContact"]').value.toLowerCase())).map(j=>'<button type="button" class="mail-contact '+(j.id===auditId?"selected":"")+'" data-audit-id="'+esc(j.id)+'">'+esc(names(j))+'</button>').join("");
     }
-    q("[data-peer]").textContent=audit ? flag(audit,"conversation").map(id=>game.users.get(id)?.name??"Игрок").join(" / ") : game.users.get(peer)?.name ?? "Личные сообщения";
+    q("[data-peer]").textContent=audit ? flag(audit,"conversation").map(id=>game.users.get(id)?.name??"Игрок").join(" / ") : contacts.find(u=>u.id===peer)?.name ?? "Личные сообщения";
     q("[data-peer]").title=q("[data-peer]").textContent;
+    const currentGroup=!audit&&group(peer), members=q('[data-act="members"]');
+    members.hidden=!currentGroup;
+    if(currentGroup)members.title="Настройки группы · Участники ("+currentMembers(currentGroup).length+")";
     const mute=q("[data-mute]");mute.title=state.muted[peer]?"Включить звук собеседника":"Заглушить собеседника";mute.firstElementChild.className=state.muted[peer]?"fas fa-bell-slash":"fas fa-bell";
     q('[name="volume"]').value=setting("mailVolume");q("output").value=setting("mailVolume")+"%";
     const silent=setting("mailSilent"), muteAll=q('[data-act="muteAll"]');
@@ -728,13 +927,9 @@ class Messenger extends Application {
     root.closest("#pf1ru-messenger")?.classList.toggle("mail-rounded",rounded);
     q('[name="resizeSide"]').value=setting("mailResizeSide");
     this.element[0].dataset.resizeSide=setting("mailResizeSide");
-    const actorChoices=[{id:"",name:"Игрок · "+game.user.name,img:game.user.avatar},...this.actors()];
-    const selected=actorChoices.find(a=>a.id===state.asActor) ?? actorChoices[0];
-    const identityLabel=a=>avatar(a.img,game.user.color?.toString())+'<span>'+esc(a.name)+'</span>';
-    const persona=q(".mail-personas");
-    const opts=actorChoices.map(a=>'<button type="button" data-persona="'+esc(a.id)+'" aria-pressed="'+(a===selected)+'">'+identityLabel(a)+'</button>').join("");
-    if(persona._markup!==opts){persona.innerHTML=opts;persona._markup=opts;}
-    const trigger=q('[data-act="persona"]'), label=identityLabel(selected)+'<i class="fas fa-chevron-up"></i>';
+    const selected=this.actors().find(a=>a.id===state.asActor);
+    const trigger=q('[data-act="persona"]'), label=speakerLabel(selected);
+    trigger.title="От лица · "+(selected?.name??game.user.name);
     if(trigger._markup!==label){trigger.innerHTML=label;trigger._markup=label;}
     const body=q("textarea"),draft=state.drafts[peer]||"";if(body.value!==draft)body.value=draft;
     body.disabled=!peer || Boolean(audit);
@@ -748,6 +943,7 @@ class Messenger extends Application {
     recording.hidden=!this.recording;
     recording.querySelector("span").textContent=this.recording?.started?"Идёт запись":"Ожидание микрофона…";
     const all=new Map(messages.map(m=>[m.key,m]));
+    for(const key of this.selectedKeys)if(!all.has(key))this.selectedKeys.delete(key);
     const maxBytes=fileLimit()*1024*1024;
     const items=audit?messages:[...messages,...state.outbox.filter(m=>m.to===peer&&!messages.some(r=>r.nonce===m.nonce)).map(m=>({...m,key:m.nonce,from:game.user.id,pending:true,overLimit:m.file?.size>maxBytes,attachment:m.file}))];
     this.entries=new Map(items.map(m=>[m.key,m]));
@@ -770,7 +966,7 @@ class Messenger extends Application {
       const prev=items[i-1],next=items[i],gap=next.time-prev.time;
       if(keep.has(next.key) && prev.from===next.from && prev.persona?.actor===next.persona?.actor && gap>=0 && gap<60000) grouped.add(prev.key);
     }
-    if(this.menuKey && !keep.has(this.menuKey))this.dismissMenus();
+    if(this.menuKey&&!keep.has(this.menuKey))this.dismissMenus();
     for(const li of [...history.children]) if (!keep.has(li.dataset.key)&&!li.classList.contains("vanishing")){this.observer?.unobserve(li);li.remove();releaseMedia(li.dataset.key);}
     const displayed=new Map([...history.children].map(el=>[el.dataset.key,el]));
     for(const [index,m] of list.entries()){
@@ -779,9 +975,14 @@ class Messenger extends Application {
       if(!li){li=document.createElement("li");li.dataset.key=m.key;history.insertBefore(li,history.children[index]??null);this.observer?.observe(li);}
       li.tabIndex=0;
       li.className=(m.from===game.user.id?"own":"incoming")+(grouped.has(m.key)?" grouped":" group-end");
-      const sig=JSON.stringify([m.body,m.pending,m.overLimit,m.read,m.pinned,m.reactions,m.quote,m.reply&&all.has(m.reply),Boolean(audit)]);
+      li.classList.toggle("mail-selected",this.selectedKeys.has(m.key));
+      const sig=JSON.stringify([m.body,m.dice&&displayDice(m).map(d=>d.redacted),m.persona,m.edited,m.reply&&all.get(m.reply)?.edited,m.pending,m.overLimit,m.read,m.pinned,m.reactions,m.quote,m.reply&&all.has(m.reply),Boolean(audit)]);
       if(li._sig!==sig){
-        li.innerHTML=bubble(m,all);
+        const open=[...li.querySelectorAll(".dice-total")].map(el=>el.getAttribute("aria-expanded")==="true");
+        li.innerHTML=bubble(m,all)+(m.page&&!audit?'<button type="button" class="mail-check-select" aria-label="Выбрать сообщение" title="Выбрать сообщение" aria-pressed="false"><i class="fas fa-check"></i></button>':"");
+        li.querySelectorAll(".dice-total").forEach((el,i)=>{
+          if(open[i]&&el.nextElementSibling){el.setAttribute("aria-expanded","true");el.nextElementSibling.classList.add("expanded");}
+        });
         li._sig=sig;
       }
       if(m.words)showTranscript(li.querySelector(".mail-voice-text"),m.words);
@@ -789,6 +990,7 @@ class Messenger extends Application {
       if(transcriber){transcriber.disabled=this.transcribing===m.key;transcriber.textContent=transcriber.disabled?"Расшифровка…":"Расшифровать";}
     }
     if(!list.length&&!history.children.length){const empty=document.createElement("li");empty.className="empty";empty.textContent=query||filter?"Совпадений нет":peer?"Переписка пока пуста":"В мире нет других пользователей";history.append(empty);}
+    paintSelection(this);
     if(this.reopenView && this.reopenView.peer===history.dataset.peer)this.restoreReadingPosition(this.reopenView);
     else if(atBottom && !this.foldedView)history.scrollTop=history.scrollHeight;
     this.reopenView=null;
@@ -800,7 +1002,7 @@ Hooks.once("init", () => {
   registerFileLimits(()=>{refresh();deliver();});
   const personal = {scope:"client", config:true, onChange:refresh};
   game.settings.register(MODULE,"mailTheme",{...personal,name:"Оформление мессенджера",type:String,choices:{classic:"Стандартное",sao:"SAO"},default:"classic"});
-  game.settings.register(MODULE,"mailRoundedCorners",{...personal,name:"Закруглённые углы чата",hint:"Скругляет углы окна личных сообщений и самих сообщений.",type:Boolean,default:true});
+  game.settings.register(MODULE,"mailRoundedCorners",{...personal,name:"Закруглённые углы чата",hint:"Скругляет углы чата, сообщений, окна броска, редактирования и выбора отправителя.",type:Boolean,default:true});
   game.settings.register(MODULE,"mailResizeSide",{...personal,name:"Ручка изменения размера мессенджера",type:String,choices:{left:"Слева",right:"Справа"},default:"left"});
   game.settings.register(MODULE,"mailMicrophone",{...personal,config:false,type:String,default:"default",name:"Микрофон мессенджера"});
   game.settings.register(MODULE,"mailIconSize",{...personal,name:"Размер конверта (пиксели)",type:Number,range:{min:32,max:96,step:2},default:52});
@@ -823,12 +1025,14 @@ function provision(user, requests) {
 function connect() {
   if (!state) return;
   requested.clear();
-  if (game.users.activeGM?.id === game.user.id) for (const user of game.users) provision(user, flag(user, "openMail"));
+  if(game.users.activeGM?.id===game.user.id)for(const j of game.journal)if(groupInfo(j))reconcileGroup(j);
+  if (game.users.activeGM?.id === game.user.id) for (const user of game.users){provision(user, flag(user, "openMail"));processGroup(user,flag(user,"mailGroupRequest"));}
   deliver(); refresh();
 }
 Hooks.once("ready", () => {
   game.settings.settings.get(MODULE + ".mailGMArchive").config = game.user.isGM;
   initState();
+  registerMailRolls((peer,data)=>{app??=new Messenger();app.enqueue(peer,data);});
   launcher();
   connect();
   clearPreviewCache();
@@ -841,12 +1045,22 @@ Hooks.once("ready", () => {
 });
 Hooks.on("userConnected", connect);
 Hooks.on("updateUser", (user, change, options, sender) => {
+  if(state&&user.id===game.user.id&&change.flags?.[MODULE]?.mailRemoved)refresh();
+  if(state&&user.id===sender&&change.flags?.[MODULE]?.mailGroupRequest)processGroup(user,change.flags[MODULE].mailGroupRequest);
   if(state && user.id===game.user.id && "role" in change){refresh();deliver();}
   if (state && user.id === sender && change.flags?.[MODULE]?.openMail) provision(user, change.flags[MODULE].openMail);
 });
+Hooks.on("updateJournalEntry",j=>{
+  if(state&&groupInfo(j)){reconcileGroup(j);refresh();}
+});
+Hooks.on("deleteUser",()=>{if(state)connect();});
 Hooks.on("createJournalEntry", journal => {
   if (!state || !flag(journal,"conversation")) return;
   if (!flag(journal,"conversation").includes(game.user.id)) { if(auditEnabled()) refresh(); return; }
+  if(flag(journal,"mailGroup")?.creator===game.user.id){
+    if(app?.rendered)app.switchTo(groupId(journal));
+    else {state.contact=groupId(journal);save();}
+  }
   // A creation hook can arrive before our request flag write returns.
   Promise.resolve(sending).finally(deliver);
   refresh();
@@ -854,8 +1068,14 @@ Hooks.on("createJournalEntry", journal => {
 Hooks.on("createJournalEntryPage", (page, options, authorId) => {
   if (!state || !flag(page, "letter") || !page.parent) return;
   if (!flag(page.parent,"conversation")?.includes(game.user.id)) {if(auditEnabled()) refresh();return;}
-  if (authorId !== game.user.id && belongs(page.parent, game.user.id, authorId) && !setting("mailSilent") && !state.muted[authorId] && setting("mailVolume") > 0) {
-    AudioHelper.play({src: tonePath(setting("mailTone")), volume: setting("mailVolume") / 100}, false)?.catch(error => console.warn(MODULE, error));
+  if(groupInfo(page.parent)&&!isMember(page.parent,game.user.id))return;
+  const letter=flag(page,"letter"),sender=authorId??letter.from;
+  const own=sender===game.user.id, freshRoll=letter.dice?.length&&!letter.forward;
+  const recipient=!own&&(belongs(page.parent,game.user.id,sender)||isMember(page.parent,game.user.id));
+  const volume=setting("mailVolume")/100;
+  if((recipient||own&&freshRoll)&&!setting("mailSilent")&&!state.muted[sender]&&!state.muted[groupId(page.parent)]&&volume>0){
+    // Each participant plays locally on confirmed delivery. A forwarded roll is a regular message.
+    AudioHelper.play({src:freshRoll?CONFIG.sounds.dice:tonePath(setting("mailTone")),volume},false)?.catch(error => console.warn(MODULE, error));
   }
   refresh();
 });
@@ -870,11 +1090,27 @@ Hooks.on("renderJournalDirectory", (directory, html) => {
 function tonePath(tone) {
   return ["soft","wood","drop","sao"].includes(tone) ? "modules/"+MODULE+"/assets/audio/mail-"+tone+".wav" : CONFIG.sounds.notification;
 }
+Hooks.on("updateSetting",s=>{if(state&&["pf1.obscureInlineRolls","hide-gm-rolls.sanitize-rolls"].includes(s.key))refresh();});
 Hooks.on("updateJournalEntryPage",page=>{if(state && flag(page,"letter"))refresh();});
 Hooks.on("deleteJournalEntryPage",page=>{
   if(!state || !flag(page,"letter")) return;
+  localRolls.delete(flag(page,"letter")?.nonce);
   const key=page.parent.id+"."+page.id;
   Promise.resolve(app?.vanish(key)).catch(error=>console.warn(MODULE,error)).finally(()=>releaseMedia(key));
   refresh();
 });
-Hooks.on("deleteJournalEntry",journal=>{if(state && flag(journal,"conversation"))refresh();});
+Hooks.on("deleteJournalEntry",journal=>{
+  if(!state||!flag(journal,"conversation"))return;
+  if(groupInfo(journal)){
+    const peer=groupId(journal);
+    for(const p of journal.pages)localRolls.delete(flag(p,"letter")?.nonce);
+    const files=[state.files[peer],...state.outbox.filter(m=>m.to===peer).map(m=>m.file)];
+    state.outbox=state.outbox.filter(m=>m.to!==peer);
+    for(const map of [state.files,state.drafts,state.replies,state.read,state.muted])delete map[peer];
+    if(state.windowView?.peer===peer)delete state.windowView;
+    if(state.reopened===peer)state.reopened=null;
+    Promise.all(files.filter(Boolean).map(discard)).catch(e=>console.warn(MODULE,e));
+    save();
+  }
+  refresh();
+});

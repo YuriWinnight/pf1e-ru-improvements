@@ -1,5 +1,6 @@
+import {compactTargets} from "./target-window.js";
 import { MODULE, escapeHTML as esc } from './special-materials.js';
-import {owners,sendBlind,verifiedSave,saveDetails} from './blind-saves.js';
+import {owners,openSaves,sendRequestedSave,verifiedSave,saveDetails} from './blind-saves.js';
 import { geometryTargets } from './template-targets.js';
 import { focusToken, bindTokenHover } from './token-navigation.js';
 import { queueDamageRequest, messageAudience } from './damage-application.js';
@@ -23,7 +24,8 @@ function enqueue(id, task) {
 Hooks.on('init', () => {
   if (game.system.id !== 'pf1') return;
   const labels = {
-    templatePlayerSaves: ['Шаблоны · предлагать испытания игрокам', 'Игрок может применить бонус до броска. Результат видит ГМ в закрытом списке целей. За остальных существ действуют общие настройки испытаний.'],
+    publicPlayerSaves: ['Открытые испытания по запросу', 'Все видят результаты испытаний, которые игроки бросают по запросу автоматизации. Если выключить, испытания в шаблоне видит только ГМ, а против яда — игрок и ГМ. Закрытые проверки болезней остаются у ГМ.'],
+    templatePlayerSaves: ['Шаблоны · предлагать испытания игрокам', 'Игрок может применить бонус до броска. Результат также попадает в закрытый список целей ГМ. За остальных существ действуют общие настройки испытаний.'],
     templateDamageEnabled: ['Урон по шаблонам', 'Создавать список существ в шаблоне действия с уроном. Список и управление доступны мастерам.'],
     templateAutoSaves: ['Шаблоны: автоматические испытания', 'Сразу бросать испытания PF1 за существ в области. Если выключено, мастер бросает за каждого или за всех из списка в чате.'],
     templateAutoDamage: ['Шаблоны: автоматическое списание урона', 'Применять урон, когда испытания готовы. По умолчанию выключено: мастер проверяет список и нажимает «Применить урон». При включённом исключении целей сначала требуется подтверждение списка.'],
@@ -31,7 +33,7 @@ Hooks.on('init', () => {
     templateSuccessDamage: ['Шаблоны: урон при успешном испытании', 'Правило по умолчанию, если в действии не указано «половина» или «отменяет». Его можно изменить в списке. Уклонение применяется только к Реакции на половину.']
   };
   for (const [key, [name, hint]] of Object.entries(labels)) game.settings.register(MODULE, key, {
-    name, hint, scope: 'world', config: true, type: key === 'templateSuccessDamage' ? String : Boolean, default: key==='templatePlayerSaves'?true:TEMPLATE_DEFAULTS[key],
+    name, hint, scope: 'world', config: true, type: key === 'templateSuccessDamage' ? String : Boolean, default: TEMPLATE_DEFAULTS[key],
     ...(key === 'templateSuccessDamage' ? { choices: { half: 'Половина', none: 'Без урона', full: 'Полный' } } : {})
   });
 });
@@ -282,10 +284,11 @@ export async function handleTemplateCommand(card, command, user) {
   }
 }
 const prompts=new Map();
+const audienceHint=()=>openSaves()?"Результат увидят все.":"Результат увидит только ГМ.";
 async function invitePlayer(card,state,row,index){
   const ref={kind:"template",card:card.id,index,key:row.invite.key,uuid:row.actorUuid,token:row.uuid,save:state.saveType};
   const content='<section class="pf1ru-aff-report"><small><i class="fas fa-burst"></i> Вы попали в область действия</small><strong>'+esc(row.name)+'</strong>'+
-    '<div>До броска можно применить геройское очко или другой бонус. Результат увидит только ГМ.</div>'+
+    '<div>До броска можно применить геройское очко или другой бонус. '+audienceHint()+'</div>'+
     '<button type="button" class="pf1ru-template-respond"><i class="fas fa-dice-d20"></i> Испытание · '+saveNames[ref.save]+'</button></section>';
   await ChatMessage.create({whisper:refUsers(row),content,flags:{[MODULE]:{saveInvite:ref}}});
 }
@@ -303,8 +306,8 @@ async function respond(message){
   const token=await fromUuid(ref.token);
   if(!token?.actor?.isOwner||token.actor.uuid!==ref.uuid)return ui.notifications.warn("Персонаж больше не доступен.");
   try{
-    const sent=await sendBlind(token.actor,ref,"Испытание в шаблоне · "+saveNames[ref.save],token);
-    if(sent)ui.notifications.info("Бросок отправлен ГМ.");
+    const sent=await sendRequestedSave(token.actor,ref,"Испытание в шаблоне · "+saveNames[ref.save],token);
+    if(sent)ui.notifications.info(openSaves()?"Бросок опубликован в чате.":"Бросок отправлен ГМ.");
   }catch(error){ui.notifications.warn(error.message);}
 }
 export async function receiveTemplateSave(message){
@@ -343,7 +346,7 @@ Hooks.on('createChatMessage', message => {
   if(ref&&!ref.closed&&message.user?.isGM&&!game.user.isGM&&message.whisper?.includes(game.user.id)){
     const token=fromUuidSync(ref.token);
     if(token?.actor?.isOwner&&token.actor.uuid===ref.uuid){
-      const dialog=new Dialog({title:"Испытание · "+saveNames[ref.save],content:"<p><b>"+esc(token.name)+"</b> попадает в область действия. Примените нужные бонусы до броска. Результат увидит только ГМ.</p>",
+      const dialog=new Dialog({title:"Испытание · "+saveNames[ref.save],content:"<p><b>"+esc(token.name)+"</b> попадает в область действия. Примените нужные бонусы до броска. "+audienceHint()+"</p>",
         buttons:{roll:{icon:'<i class="fas fa-dice-d20"></i>',label:"К броску",callback:()=>respond(message)},later:{label:"Позже"}},
         close:()=>prompts.delete(ref.key)});
       prompts.set(ref.key,dialog);dialog.render(true);
@@ -368,7 +371,7 @@ Hooks.on('updateChatMessage', (card, change, options, userId) => {
 });
 Hooks.on('renderChatMessage', (card, html) => {
   const state = flag(card, 'templateWorkflow'); if (game.system.id !== 'pf1' || !state) return;
-  const root = html[0] ?? html;
+  const host = html[0] ?? html, root=host.querySelector(".pf1ru-template-card")??host;
   root.querySelectorAll('.pf1ru-template-card > p.notes').forEach(note => note.remove());
   if (!game.user.isGM) {
     root.querySelectorAll('[data-template-field], [data-template-action]').forEach(control => control.remove());
@@ -382,7 +385,7 @@ Hooks.on('renderChatMessage', (card, html) => {
       catch (error) { ui.notifications.warn(error.message); }
     });
   }
-  if (!game.user.isGM) return;
+  if (!game.user.isGM) return compactTargets(card,host,state);
   const send = command => card.setFlag(MODULE, `templateCommands.${foundry.utils.randomID()}`, { ...command, revision: state.revision });
   for (const control of root.querySelectorAll('[data-template-field]')) control.addEventListener('change', () => {
     send({ action: control.dataset.templateField, row: control.dataset.row === '' ? null : Number(control.dataset.row), value: control.type === 'checkbox' ? control.checked : control.value });
@@ -404,6 +407,7 @@ Hooks.on('renderChatMessage', (card, html) => {
         send({ action: 'edit', row, total, success: outcome === 'auto' ? total >= state.dc : outcome === 'success' });
       } }, cancel: { label: 'Отмена' } } }).render(true);
   });
+  compactTargets(card,host,state);
 });
 
 export async function focusTemplateToken(uuid) {

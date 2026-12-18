@@ -1,3 +1,6 @@
+@import url("./mail-extras.css?v=1.13.10");
+@import url("./target-window.css?v=1.13.10");
+
 .chat-message:has(.message-sender > .pf1ru-chat-portrait) > .message-header {
   flex: 0 0 auto;
   height: auto;
@@ -125,7 +128,6 @@
 .mail-choices,.mail-emoji {position:absolute;z-index:3;background:#eeece3;color:var(--ink);border:1px solid #979c90;border-radius:6px;padding:4px;box-shadow:0 3px 12px #292d2933;overflow:auto;overscroll-behavior:contain;}
 .mail-heading {position:relative;}
 .mail-filters {top:100%;right:8px;}
-.mail-personas {bottom:calc(100% + 5px);left:0;width:max-content;max-width:min(65cqw,310px);max-height:min(215px,36vh);}
 .mail-action-menu {width:205px;max-width:98%;max-height:95%;}
 .pf1ru-inbox .mail-choices > button {display:flex;align-items:center;gap:8px;width:100%;height:auto;min-height:28px;margin:0;padding:4px 8px;text-align:left;line-height:1.2;color:inherit;background:transparent;border:0;border-radius:4px;}
 .mail-choices > button i {width:16px;text-align:center;}

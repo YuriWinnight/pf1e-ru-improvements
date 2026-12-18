@@ -1,5 +1,5 @@
 import { EQUIPMENT_MATERIALS } from './material-equipment-rules.js';
-export const TEMPLATE_DEFAULTS = { templateDamageEnabled: true, templateAutoSaves: true, templateAutoDamage: false, templateExcludeTargets: true, templateSuccessDamage: 'half' };
+export const TEMPLATE_DEFAULTS = { publicPlayerSaves: true, templatePlayerSaves: true, templateDamageEnabled: true, templateAutoSaves: true, templateAutoDamage: false, templateExcludeTargets: true, templateSuccessDamage: 'half' };
 const plain = value => String(value ?? '').trim().toLowerCase().replaceAll('ё', 'е');
 export function evasionFor(actor) {
   let level = 0;

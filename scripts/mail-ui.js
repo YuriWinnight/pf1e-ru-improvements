@@ -1,15 +1,12 @@
+import {rollBlock} from "./mail-dice.js";
 import { category, unpack, cachePreview } from "./mail-files.js";
 export const tones = { soft:"Мягкий колокольчик", drop:"Капля", wood:"Деревянный щелчок", sao:"SAO · кристалл", native:"Сигнал Foundry" };
-export const emojis = [
-  "🙂","😊","😂","❤️","👍","👎","🎲","🎉","😮","😢","🔥","👀","🙏","✨","💡","✅",
-  "😁","🤣","🥰","🥳","😎","🤔","🧐","🤨","😅","🙃","😴","😱","🥺","😭","😤","🤯",
-  "👋","👏","💪","🤝","🫶","💜","💚","💙","💔","💯","❓","❗","⭐","🌙","🌟","💥",
-  "⚔️","🛡️","🏹","🗡️","🪄","📜","📚","🧪","🗝️","💎","🪙","🐉","👻","💀","🏆","🍻","💩","🤡"
-];
+import {emojis,picture,illustrate,emojiButtons} from "./mail-emoji.js";
+export {emojis,emojiButtons};
 export const esc = text => String(text ?? "").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&#39;"}[c]));
 function formatted(text) {
   // Escape every literal before introducing the two allowed inline elements.
-  return esc(text).replace(/\*\*\*([^*\n]+)\*\*\*|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g,
+  return illustrate(esc(text)).replace(/\*\*\*([^*\n]+)\*\*\*|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g,
     (_,both,bold,italic)=>both ? "<strong><em>"+both+"</em></strong>" : bold ? "<strong>"+bold+"</strong>" : "<em>"+italic+"</em>");
 }
 export function avatar(src, color="", cls="") {
@@ -21,13 +18,15 @@ export function who(row) {
   return row.persona ?? {name:user?.name ?? "Игрок", img:user?.avatar};
 }
 export function summary(row) {
-  return (row?.body || row?.attachment?.name || "Сообщение").slice(0,120);
+  return (row?.body || row?.dice?.[0]?.name || row?.attachment?.name || "Сообщение").slice(0,120);
 }
-export function picker(people) {
+export function picker(people,title="Кому переслать?") {
   return new Promise(resolve => {
-    const content='<div class="mail-destinations">'+people.map(u=>'<button type="button" data-peer="'+esc(u.id)+'">'+avatar(u.avatar,u.color?.toString())+esc(u.name)+'</button>').join("")+'</div>';
-    const dialog=new Dialog({title:"Кому переслать?",content,buttons:{cancel:{label:"Отмена"}},render:html=>{
-      html[0].querySelectorAll("[data-peer]").forEach(b=>b.onclick=()=>{resolve(b.dataset.peer);dialog.close();});
+    const content='<div class="mail-destinations"><input type="search" placeholder="Найти собеседника">'+people.map(u=>'<button type="button" data-peer="'+esc(u.id)+'">'+avatar(u.avatar,u.color?.toString())+esc(u.name)+'</button>').join("")+'</div>';
+    const dialog=new Dialog({title,content,buttons:{cancel:{label:"Отмена"}},render:html=>{
+      const root=html[0]??html,options=root.querySelectorAll("[data-peer]");
+      root.querySelector("input").oninput=e=>{for(const b of options)b.hidden=!b.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());};
+      options.forEach(b=>b.onclick=()=>{resolve(b.dataset.peer);dialog.close();});
     },close:()=>resolve(null)});
     dialog.render(true);
   });
@@ -126,26 +125,28 @@ export function bubble(row, all) {
   const author=who(row), owner=game.users.get(row.from), own=row.from===game.user.id;
   const target=row.reply && all.get(row.reply);
   const quote=target ? '<button type="button" class="mail-quote" data-act="jump" data-ref="'+esc(row.reply)+'"><b>'+esc(who(target).name)+'</b> '+esc(row.quote || summary(target))+'</button>' : "";
-  const forward=row.forward ? '<small class="mail-source">Переслано от '+esc(row.forward)+'</small>' : "";
+  const source=typeof row.forward==="string"?{name:row.forward,img:game.users.find(u=>u.name===row.forward)?.avatar??game.actors?.find(a=>a.name===row.forward)?.img}:row.forward;
+  const forward=source ? '<small class="mail-source">'+(source.img?avatar(source.img):"")+'Переслано от '+esc(source.name)+'</small>' : "";
   const counts=new Map();
   for (const emoji of Object.values(row.reactions??{})) if(emojis.includes(emoji)) counts.set(emoji,(counts.get(emoji)||0)+1);
-  const reactions=[...counts].map(([e,n])=>'<button type="button" data-reaction="'+e+'" aria-pressed="'+(row.reactions?.[game.user.id]===e)+'">'+e+' '+n+'</button>').join("");
+  const reactions=[...counts].map(([e,n])=>'<button type="button" data-reaction="'+e+'" aria-pressed="'+(row.reactions?.[game.user.id]===e)+'">'+picture(e)+' '+n+'</button>').join("");
   const stamp=new Date(row.time).toLocaleString("ru",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-  const status=row.pending ? '<small>'+(row.overLimit?"Ожидает увеличения лимита вложений":"Ожидает отправки")+'</small>' : own ? '<span class="mail-check '+(row.read?"read":"")+'" title="'+(row.read?"Прочитано":"Отправлено")+'" aria-label="'+(row.read?"Прочитано":"Отправлено")+'">'+(row.read?"✓✓":"✓")+'</span>' : "";
+  const status=(row.edited?'<small>Изменено</small> ':"")+(row.pending ? '<small>'+(row.overLimit?"Ожидает увеличения лимита вложений":"Ожидает отправки")+'</small>' : own ? '<span class="mail-check '+(row.read?"read":"")+'" title="'+(row.read?"Прочитано":"Отправлено")+'" aria-label="'+(row.read?"Прочитано":"Отправлено")+'">'+(row.read?"✓✓":"✓")+'</span>' : "");
   return avatar(author.img,owner?.color?.toString())+'<div class="mail-bubble"><header><strong>'+esc(author.name)+'</strong><time>'+esc(stamp)+'</time>'+(row.pinned?'<i class="fas fa-thumbtack" title="Закреплено"></i>':"")+
     '</header>'+forward+quote+
-    (row.body?'<p>'+formatted(row.body)+'</p>':"")+media(row)+(reactions?'<div class="mail-reactions">'+reactions+'</div>':"")+(status?'<footer>'+status+'</footer>':"")+'</div>';
+    (row.dice?rollBlock(row,esc):"")+(row.body?'<p>'+formatted(row.body)+'</p>':"")+media(row)+(reactions?'<div class="mail-reactions">'+reactions+'</div>':"")+(status?'<footer>'+status+'</footer>':"")+'</div>';
 }
 export function messageActions(row, selection) {
   const options = [["reply","fa-reply","Ответить"]];
   if (selection) options.push(["quote","fa-quote-left","Цитировать выделенное"]);
   if (row.body) options.push(["copy","fa-copy",selection ? "Копировать выделенное" : "Копировать текст"]);
   options.push(["forward","fa-share","Переслать"],["react","fa-smile","Реакция"],
-    ["pin","fa-thumbtack",row.pinned?"Открепить":"Закрепить"],["delete","fa-trash","Удалить у обоих"]);
+    ["pin","fa-thumbtack",row.pinned?"Открепить":"Закрепить"],["select","fa-check-circle","Выделить сообщение"]);
+  if(row.from===game.user.id){
+    if(!row.dice)options.push(["edit","fa-pen","Изменить"]);
+    options.push(["delete","fa-trash","Удалить у всех"]);
+  }
   return options.map(([id,icon,label])=>'<button type="button" data-act="'+id+'"><i class="fas '+icon+'"></i>'+label+'</button>').join("");
-}
-export function emojiButtons(attr) {
-  return emojis.map(e=>'<button type="button" '+attr+'="'+e+'">'+e+'</button>').join("");
 }
 // Each mask owns a different subset of the original pixels. At rest the layers
 // line up exactly, then drift apart without taking a screenshot of the canvas.
@@ -194,13 +195,10 @@ export function positionLauncher(button, state, size) {
     const bar = document.getElementById("hotbar")?.getBoundingClientRect();
     const sidebar = document.getElementById("sidebar")?.getBoundingClientRect();
     const right = sidebar?.width ? sidebar.left : innerWidth;
-    x = 12;
-    y = innerHeight - dim - 10;
-    if (bar?.width && bar.height) {
-      const fits = bar.right + dim + 12 <= right;
-      x = fits ? bar.right + 8 : Math.min(bar.right, right) - dim - 4;
-      y = fits ? bar.bottom - dim : bar.top - dim - 6;
-    }
+    const fps=document.getElementById("fps")?.getBoundingClientRect();
+    x=right-dim-18;
+    y=Math.min(innerHeight-48,fps?.height?fps.top-6:innerHeight)-dim;
+    if(bar?.width && x<bar.right+60 && y+dim>bar.top-8)y=bar.top-dim-8;
   }
   button.style.left = Math.max(0, Math.min(innerWidth - dim, x)) + "px";
   button.style.top = Math.max(0, Math.min(innerHeight - dim, y)) + "px";

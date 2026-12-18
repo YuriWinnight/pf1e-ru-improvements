@@ -2,6 +2,8 @@ import {MODULE as M,escapeHTML as esc} from "./special-materials.js";
 import {saves,groundBonus} from "./affliction-rules.js";
 
 const pending=new Set();
+export const openSaves=()=>game.settings.get(M,"publicPlayerSaves")!==false;
+const invitedMode=(kind,user)=>!user.isGM&&openSaves()&&kind!=="disease"?"publicroll":afflictionMode(kind);
 export function owners(actor){
   return game.users.filter(u=>u.active&&!u.isGM&&actor.testUserPermission?.(u,"OWNER"));
 }
@@ -19,10 +21,11 @@ export function verifiedSave(message,actor,ref){
     message.flags?.pf1?.subject?.save!==ref.save)return null;
   if(ref.kind==="affliction"&&ref.affliction){
     if(!u.isGM&&(!actor.testUserPermission?.(u,"OWNER")||ref.affliction==="disease"))return null;
-    const mode=afflictionMode(ref.affliction);
+    const mode=invitedMode(ref.affliction,u);
     if(mode==="publicroll"?message.blind||message.whisper?.length:
       !!message.blind!==(mode==="blindroll")||!message.whisper?.includes(game.user.id))return null;
-  }else if(!message.blind||u.isGM||!actor.testUserPermission?.(u,"OWNER")||!message.whisper?.includes(game.user.id))return null;
+  }else if(u.isGM||!actor.testUserPermission?.(u,"OWNER")||
+    (openSaves()?message.blind||message.whisper?.length:!message.blind||!message.whisper?.includes(game.user.id)))return null;
   return readSave(message);
 }
 export const afflictionMode=kind=>kind==="disease"?"blindroll":kind==="poison"?"gmroll":"publicroll";
@@ -44,6 +47,7 @@ export function rollOptions(actor,kind){
 }
 export async function publishRoll(actor,kind,data,label,ref=null){
   const options=rollOptions(actor,kind);
+  if(ref)options.rollMode=invitedMode(kind,game.user);
   data.user=game.user.id;
   data.speaker=speakerFor(actor);
   data.type=globalThis.CONST?.CHAT_MESSAGE_TYPES?.ROLL??5;
@@ -64,7 +68,7 @@ export async function rollAffliction(actor,e,label,ground=false,automatic=false)
   if(!game.user.isGM&&!game.users.some(u=>u.active&&u.isGM))throw Error("Для испытания нужен ведущий в игре.");
   pending.add(key);
   try{
-    const options={skipDialog:automatic,chatMessage:false,rollMode:afflictionMode(e.kind),token:actor.token?.object??actor.token};
+    const options={skipDialog:automatic,chatMessage:false,rollMode:invitedMode(e.kind,game.user),token:actor.token?.object??actor.token};
     if(ground)options.bonus=String(groundBonus(e));
     const data=await actor.rollSavingThrow(e.save,options);
     if(!data)return;
@@ -73,16 +77,16 @@ export async function rollAffliction(actor,e,label,ground=false,automatic=false)
     return await publishRoll(actor,e.kind,data,label,ref);
   }finally{pending.delete(key);}
 }
-// Let the player configure the PF1 roll before evaluating it. Never publish
-// an intermediate public message, even if the dialog's roll mode is changed.
-export async function sendBlind(actor,ref,label,token=null){
+// PF1 supplies the dice and modifiers. Publish once with the world's audience.
+export async function sendRequestedSave(actor,ref,label,token=null){
   if(game.user.isGM||!actor?.isOwner||actor.uuid!==ref.uuid||!Object.hasOwn(saves,ref.save))return;
   const key=JSON.stringify(ref);
   if(pending.has(key))return;
-  if(!game.users.some(u=>u.active&&u.isGM))throw Error("Для слепого броска нужен ведущий в игре.");
+  if(!game.users.some(u=>u.active&&u.isGM))throw Error("Для испытания нужен ведущий в игре.");
   pending.add(key);
   try{
-    const options={skipDialog:false,chatMessage:false,rollMode:"blindroll",noSound:true,token:token?.object??token??actor.token};
+    const open=openSaves(),rollMode=open?"publicroll":"blindroll";
+    const options={skipDialog:false,chatMessage:false,rollMode,noSound:true,token:token?.object??token??actor.token};
     if(ref.ground)options.bonus=String(groundBonus(ref));
     const data=await actor.rollSavingThrow(ref.save,options);
     if(!data)return;
@@ -90,13 +94,13 @@ export async function sendBlind(actor,ref,label,token=null){
     if(!roll)throw Error("PF1 не вернул результат испытания.");
     data.user=game.user.id;
     data.speaker={...data.speaker,actor:actor.id,alias:actor.name};
-    data.blind=true;
-    data.whisper=game.users.filter(u=>u.isGM).map(u=>u.id);
+    data.blind=!open;
+    data.whisper=open?[]:game.users.filter(u=>u.isGM).map(u=>u.id);
     data.type=globalThis.CONST?.CHAT_MESSAGE_TYPES?.ROLL??5;
     data.flags??={};data.flags[M]={...data.flags[M],playerSave:ref};
-    data.content='<section class="pf1ru-blind-save"><strong><i class="fas fa-eye-slash"></i> '+esc(label)+'</strong>'+
+    data.content='<section class="pf1ru-blind-save"><strong><i class="fas fa-'+(open?'dice-d20':'eye-slash')+'" ></i> '+esc(label)+'</strong>'+
       (data.content??"")+'</section>';
-    return await ChatMessage.create(data,{rollMode:"blindroll"});
+    return await ChatMessage.create(data,{rollMode});
   }finally{pending.delete(key);}
 }
 export function saveDetails(roll){

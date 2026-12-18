@@ -1,5 +1,6 @@
 // Load roll modifiers through an established entry point as well: a running
 // Foundry server may still serve the manifest from before this file was added.
+import {compactTargets} from "./target-window.js";
 import "./silver-weapon-damage.js";
 import { spellResistanceSource, checkSpellResistance, resistanceLabel } from './spell-resistance.js';
 import { MODULE, ALIGNMENTS, materialConfig, escapeHTML as esc } from "./special-materials.js";
@@ -313,7 +314,7 @@ export async function processRequest(request) {
       if (!game.user.isGM && receipt.user?.id !== game.user.id) { record.replacesReceipt = receipt.id; receipt = null; }
     } else {
       if (!targets.length) throw new Error('Выделите на карте токен, которому нужно применить урон.');
-      record = { source: source.id, index: command.index, applicationId: request.id, revision: 0, mode: command.mode, hasCritical: attack.critDamage.length > 0, rows: [] };
+      record = { largeTemplate:templateWorkflow?.rows?.length>4, source: source.id, index: command.index, applicationId: request.id, revision: 0, mode: command.mode, hasCritical: attack.critDamage.length > 0, rows: [] };
       const seen = new Set();
       for (const uuid of targets) {
         const token = await recipient(source,uuid), actor = token?.actor;
@@ -527,6 +528,7 @@ Hooks.on("renderChatMessage", async (message, html) => {
         if (mode === "manual") manualDialog(execute); else execute();
       });
     }
+    if(receipt.largeTemplate || flag(source,"templateWorkflow"))compactTargets(message,root,receipt,true);
     return;
   }
   for (const container of root.querySelectorAll(".chat-attack[data-index]")) {

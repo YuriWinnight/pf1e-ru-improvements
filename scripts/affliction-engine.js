@@ -1,7 +1,7 @@
 import {MODULE as M,escapeHTML as esc} from "./special-materials.js";
 import {captureFire,fireCard} from "./fire-damage.js";
 import {applyToHealth} from "./damage-rules.js";
-import {owners,rollAffliction,verifiedSave,readSave,afflictionMode,publishRoll,includePoisonOwners,speakerFor} from "./blind-saves.js";
+import {owners,openSaves,rollAffliction,verifiedSave,readSave,afflictionMode,publishRoll,includePoisonOwners,speakerFor} from "./blind-saves.js";
 import {conditionChanges,displayName,concealed,hiddenName} from "./affliction-status.js";
 import {step,valid,equivalent,average,saves,stats,diceOK} from "./affliction-rules.js";
 
@@ -85,7 +85,7 @@ function fingerprint(a) {
 async function message(a,e,log) {
   const recipients=game.users.filter(u=>u.isGM||e.kind!=="disease"&&own(a,u)).map(u=>u.id);
   const waiting=e.waiting&&!e.held&&!e.paused&&!e.submitted;
-  const visibility=e.kind==="poison"?"Бросок видите вы и ГМ.":e.kind==="disease"?"Закрытый бросок ГМ.":"Открытый бросок.";
+  const visibility=e.kind==="poison"&&!openSaves()?"Бросок видите вы и ГМ.":e.kind==="disease"?"Закрытый бросок ГМ.":"Открытый бросок.";
   const action=waiting?'<button type="button" class="pf1ru-aff-roll"><i class="fas fa-dice-d20"></i> Бросить · '+saves[e.save]+'</button><small>'+visibility+' Исход определит ГМ.</small>':"";
   const icon={bleed:"droplet",fire:"fire",disease:"virus",poison:"skull-crossbones"}[e.kind];
   const title=waiting?(e.alchemicalFire?"Можно потушить пламя":"Требуется испытание"):e.held?"Действие заблокировано":e.paused?"Пауза":"Результат";
@@ -321,10 +321,13 @@ export function syncPoison(a) {
     }
   });
 }
+export const burning=a=>!!a.system?.attributes?.conditions?.pf1ruBurning||effects(a).some(e=>e.kind==="fire");
 export function apply(a,c,event="") {
   return enqueue(a,async()=>{
     if(!game.user.isGM||!valid(c))throw Error("Проверьте параметры недуга и права ведущего.");
     if(event&&a.flags?.[M]?.afflictionHits?.includes(event))return;
+    // Serialize the check with writes, including pending and paused fire.
+    if(c.kind==="fire"&&burning(a))return;
     if(immune(a,c.kind)){
       if(c.kind==="poison")return message(a,{...c,id:uid(),rev:uid(),held:true},["Невосприимчивость к яду. Яд не наложен."]);
       return ui.notifications.info(a.name+" · невосприимчивость · "+c.name);
@@ -350,7 +353,7 @@ export function apply(a,c,event="") {
       log.push("Сохранено сильнейшее кровотечение");
       return commit(old,{},event);
     }
-    if(old&&c.kind!=="poison"&&!c.alchemicalFire){
+    if(old&&c.kind!=="poison"){
       if(c.viaItem&&!old.viaItem){
         old.viaItem=true;
         log.push("Недуг уже действует. Повторно урон не наносится.");

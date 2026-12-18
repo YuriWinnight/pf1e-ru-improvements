@@ -94,7 +94,7 @@ const validEffect=c=>Array.isArray(c.damage)&&c.damage.length<=8&&
   c.damage.every(p=>diceOK(p.dice)&&Object.hasOwn(stats,p.stat))&&!!(c.damage.length||c.note?.trim());
 export function equivalent(a,b) {
   if(a.kind!==b.kind)return false;
-  if(a.kind==="fire")return !!a.alchemicalFire===!!b.alchemicalFire;
+  if(a.kind==="fire")return true;
   if(a.kind==="bleed")return a.damage[0]?.stat===b.damage[0]?.stat;
   return a.key===b.key;
 }

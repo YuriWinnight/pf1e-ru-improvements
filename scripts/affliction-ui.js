@@ -5,7 +5,7 @@ import {readSave,saveDetails} from "./blind-saves.js";
 import {kinds,stats,units,saves,defaults,valid,bleedDC} from "./affliction-rules.js";
 import {templates,normalize,readSource,ready} from "./affliction-sources.js";
 import {time,setting,apply,request,authored,history,effects,activeActors,undo,guard} from "./affliction-engine.js";
-import {owners} from "./blind-saves.js";
+import {owners,openSaves} from "./blind-saves.js";
 
 export const icons={bleed:"droplet",fire:"fire",poison:"skull-crossbones",disease:"virus"};
 export const icon=kind=>["poison","disease"].includes(kind)?
@@ -156,7 +156,7 @@ function row(e,a) {
       buttons.push(btn("water","В воду"));
     }else{
       if(!e.submitted&&(gm&&(!e.waiting||e.kind==="disease"||!owners(a).length)||!gm&&e.waiting&&e.kind!=="disease")){
-        const label=e.kind==="bleed"&&!authored()?"Урон":e.kind==="disease"?"Бросить закрыто":e.kind==="poison"?"Бросить для ГМ":"Бросить открыто";
+        const label=e.kind==="bleed"&&!authored()?"Урон":e.kind==="disease"?"Бросить закрыто":e.kind==="poison"&&(gm||!openSaves())?"Бросить для ГМ":"Бросить открыто";
         buttons.push(btn(e.waiting?"roll":"early",'<i class="fas fa-dice-d20"></i> '+label));
       }
       if(e.kind==="fire")buttons.push(...(!e.submitted&&(e.waiting&&!gm||!e.waiting&&gm)?[btn("ground","Кататься +4")]:[]),btn("water","В воду"));

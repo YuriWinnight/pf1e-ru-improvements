@@ -21,7 +21,8 @@
       <button data-act="muteAll" title="Заглушить всех" aria-label="Заглушить всех" aria-pressed="false"><i class="fas fa-volume-mute"></i><span class="mail-menu-label">Заглушить всех</span></button>
       <button data-sound data-act="sound" title="Настройки мессенджера"><i class="fas fa-sliders-h"></i><span class="mail-menu-label">Настройки</span></button>
           </div><div class="mail-menu-page" data-page="manage">
-      <button data-act="clear" title="Удалить переписку"><i class="fas fa-trash"></i><span class="mail-menu-label">Удалить переписку</span></button>
+      <button type="button" class="mail-members" data-act="members" title="Настройки группы" aria-label="Настройки группы" hidden><i class="fas fa-user-plus"></i><span class="mail-menu-label">Настройки группы</span></button>
+      <button data-act="clear" title="Удалить мои сообщения"><i class="fas fa-trash"></i><span class="mail-menu-label">Удалить мои сообщения</span></button>
           </div>
         </div>
       </div>
@@ -29,6 +30,7 @@
   <div class="mail-layout">
     <aside class="mail-people" id="pf1ru-mail-people">
       <input type="search" name="findContact" placeholder="Найти собеседника" aria-label="Найти собеседника">
+      <div class="mail-group-tools"><button type="button" data-act="createGroup"><i class="fas fa-user-friends"></i> Новая группа</button><button type="button" data-act="manageGroups" title="Группы мира" aria-label="Группы мира" hidden><i class="fas fa-cog"></i></button></div>
       <nav data-people aria-label="Собеседники"></nav><div data-audit hidden></div>
     </aside>
   <main class="mail-main">
@@ -46,13 +48,20 @@
       <ol class="pf1ru-conversation" aria-label="Переписка"></ol>
       <button type="button" class="mail-to-bottom" data-act="bottom" title="К последнему сообщению" aria-label="К последнему сообщению" hidden><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
     </div>
+    <div class="mail-selection" hidden>
+      <button type="button" data-act="unselect" title="Отменить выделение (Esc)"><i class="fas fa-times"></i></button>
+      <span></span>
+      <button type="button" data-act="copySelected" title="Копировать"><i class="fas fa-copy"></i></button>
+      <button type="button" data-act="deleteSelected" title="Удалить выбранные"><i class="fas fa-trash"></i></button>
+      <button type="button" data-act="sendSelected" title="Переслать"><i class="fas fa-share"></i> <b>Переслать</b></button>
+    </div>
     <form class="pf1ru-compose"><div class="mail-context" hidden><span></span><button type="button" data-act="cancelContext" title="Отменить"><i class="fas fa-times"></i></button></div>
       <textarea name="body" rows="2" maxlength="8000" aria-label="Сообщение" placeholder="Написать сообщение…"></textarea>
       <div class="mail-recording" hidden><span role="status"></span><button type="button" data-act="cancelVoice">Отменить запись</button></div>
-      <div class="mail-compose-tools"><div class="mail-picker mail-identity">
-        <button type="button" data-act="persona" title="Отправить от лица" aria-label="Отправить от лица" aria-expanded="false"></button>
-        <div class="mail-choices mail-personas" hidden></div></div>
+      <div class="mail-compose-tools"><div class="mail-identity">
+        <button type="button" data-act="persona" title="Отправить от лица" aria-label="Отправить от лица" aria-haspopup="dialog"></button></div>
         <input type="file" name="attachment" hidden><button type="button" data-act="attach" title="Прикрепить файл"><i class="fas fa-paperclip"></i></button>
+        <button type="button" data-act="dice" title="Бросок в переписку"><i class="fas fa-dice-d20"></i></button>
         <button type="button" data-act="voice" aria-label="Записать голосовое сообщение" title="Записать голосовое сообщение"><i class="fas fa-microphone"></i></button>
         <button type="button" data-act="emoji" title="Эмодзи"><i class="far fa-smile"></i></button>
         <button type="submit" title="Отправить"><i class="fas fa-paper-plane"></i></button></div>

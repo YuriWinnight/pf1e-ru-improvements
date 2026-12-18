@@ -1,0 +1,11 @@
+.pf1ru-target-summary { display:grid; gap:5px; padding:4px; }
+.dialog .window-content:has(.pf1ru-target-frame) { overflow:hidden; min-height:0; }
+.dialog .dialog-content.pf1ru-target-frame,.pf1ru-target-frame { min-height:0; display:flex; flex-direction:column; flex:1 1 0; overflow:hidden; }
+.pf1ru-target-list { min-height:0; overflow:auto; flex:1 1 0; padding:6px; overscroll-behavior:contain; }
+.pf1ru-target-footer { flex:none; padding:7px 4px 3px; border-top:1px solid #827a6a80; }
+.pf1ru-target-footer[hidden] {display:none}
+.pf1ru-target-list :is(.pf1ru-template-row,.pf1ru-damage-target) { background:#ffffff47; border:1px solid #3222; border-radius:5px; margin:6px 0; padding:9px; }
+.pf1ru-target-list .pf1ru-template-actor { margin-bottom:4px; color:#21535a; font-size:1.1em; }
+.pf1ru-target-footer .pf1ru-template-controls { margin:0;display:flex;gap:7px; }
+.pf1ru-target-footer .pf1ru-template-controls button {height:auto;min-height:32px;line-height:1.2;white-space:normal;padding:5px}
+.pf1ru-target-list .pf1ru-damage-buttons { grid-template-columns:repeat(auto-fit,minmax(126px,1fr)); }

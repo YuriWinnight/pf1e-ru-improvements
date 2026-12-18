@@ -2,12 +2,21 @@
 const groups = {
   "ContextMenu": { ShowToPlayers: "Показать игрокам", RequestTrade: "Предложить обмен" },
   "Trade": {
+    Decline: "Отклонить", Mute: "Заглушить",
+    Disconnected: "Один из участников отключился, поэтому обмен был отменён.",
+    Declined: "Второй участник отклонил предложение обмена.",
     GMAddCurrency: "Добавить валюту (Режим ГМ-а)",
     Title: "Item Piles: Обмен", Accept: "Подтвердить",
     Private: "Сделать обмен приватным",
     PrivateExplanation: "Сообщения об обмене не будут публиковаться в чате, а другие пользователи не смогут наблюдать за ним",
     Between: "Обмен между персонажами {actor_1} и {actor_2}",
     DragDrop: "Перетащите сюда предметы, чтобы начать обмен"
+  },
+  "Trade.Request": {
+    Title: "Item Piles: Запрос на обмен",
+    Content: "{trading_actor_name} (игрок {trading_user_name}) желает обменяться с вами.",
+    PrivateContent: "{trading_actor_name} (игрок {trading_user_name}) желает обменяться с вами <strong>приватно</strong>.",
+    AcceptQuery: "Ваши действия?"
   },
   "Trade.NoActiveUsers": {
     Title: "Item Piles: Нет активных пользователей",
@@ -30,6 +39,7 @@ const groups = {
     Label: "Утвердить сумму"
   },
   "Chat": {
+    Pickup: "{name} подобрал следующие предметы:",
     TradeStarted: "{party_1} и {party_2} начали обмен.",
     TradeStartedButton: "Нажмите кнопку ниже, чтобы наблюдать за обменом:",
     TradeSpectate: "Наблюдать за обменом", SpectateDisabled: "Обмен завершён",
