@@ -48,7 +48,7 @@ function materialDialog(item) {
 }
 Hooks.on("renderItemSheet", (app, html) => {
   const item = app.item ?? app.object;
-  if (game.system.id !== "pf1" || !applicable(item)) return;
+  if (game.system.id !== "pf1" || !item?._source?.system || !applicable(item)) return;
   const root = html[0] ?? html, config = initialMaterialConfig(item), m = MATERIALS.find(m => m.id === config.id);
   const stored = materialConfig(item);
   if (app.isEditable && item.isOwner && stored.enabled && stored.version < 3 && stored.secondaryEnhancement > 0
@@ -88,7 +88,7 @@ Hooks.on("renderItemSheet", (app, html) => {
       group.querySelector(".pf1ru-material-help").append(" Для этого типа предмета надбавка материала не указана: используется базовая цена с учётом выбранной искусной работы и усиления.");
   }
 });
-Hooks.on("preUpdateItem", (item, change) => {
+export function applyMaterialUpdate(item, change) {
   if (game.system.id !== "pf1") return;
   const expanded = foundry.utils.expandObject(change), old = materialConfig(item), sys = item._source.system;
   if (!applicable(item) && !(old.enabled && gearKind(item.type, { ...sys, ...expanded.system }))) return;
@@ -122,9 +122,10 @@ Hooks.on("preUpdateItem", (item, change) => {
   if (config.note && !notes.includes(config.note)) notes.push(config.note);
   values[`system.${key}`] = notes;
   for (const [path, value] of Object.entries(values)) { if (change.system) foundry.utils.setProperty(change, path, value); else change[path] = value; }
-  if (change.flags) foundry.utils.setProperty(change, `flags.${MODULE}.material`, config);
+  if (change.flags || change.system) foundry.utils.setProperty(change, `flags.${MODULE}.material`, config);
   else change[`flags.${MODULE}.material`] = config;
-});
+}
+Hooks.on("preUpdateItem", applyMaterialUpdate);
 // Stored ACP is final: prevent PF1 subtracting masterwork a second time.
 const lighterCategories = new WeakMap(), patched = new WeakSet();
 export function materialArmorPenalties(wrapped, ...args) {

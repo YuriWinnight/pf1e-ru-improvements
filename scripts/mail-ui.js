@@ -56,6 +56,7 @@ function media(row) {
     } catch {return '<small>Не удалось открыть вложение</small>';}
   }
   const url=esc(mediaCache.get(row.key).url), kind=category(file);
+  if (kind==="image" && file.sticker) return '<button type="button" class="mail-sticker" data-act="preview"><img draggable="false" loading="lazy" src="'+url+'" alt="'+esc(file.name)+'"></button>';
   let preview="";
   if (kind==="image") preview='<button type="button" class="mail-image" data-act="preview"><img loading="lazy" src="'+url+'" alt="'+esc(file.name)+'"></button>';
   if (kind==="audio" || kind==="video") preview='<'+kind+' controls preload="none" src="'+url+'"></'+kind+'>';
@@ -94,6 +95,7 @@ export function preview(row) {
     content:'<div class="mail-image-stage" tabindex="0"><img draggable="false" class="mail-enlarged" src="'+esc(url)+'" alt="'+esc(row.attachment.name)+'"></div>',
     render:html=>{
       const stage=html[0].querySelector(".mail-image-stage"),img=stage.firstElementChild;
+      if(row.attachment.sticker)stage.addEventListener("contextmenu",event=>event.preventDefault());
       let scale=1, x=0, y=0, drag;
       function draw() {
         const clamp=(offset,length)=>scale<1 ? length*(1-scale)/2 : Math.max(length*(1-scale),Math.min(0,offset));
@@ -125,8 +127,11 @@ export function bubble(row, all) {
   const author=who(row), owner=game.users.get(row.from), own=row.from===game.user.id;
   const target=row.reply && all.get(row.reply);
   const quote=target ? '<button type="button" class="mail-quote" data-act="jump" data-ref="'+esc(row.reply)+'"><b>'+esc(who(target).name)+'</b> '+esc(row.quote || summary(target))+'</button>' : "";
-  const source=typeof row.forward==="string"?{name:row.forward,img:game.users.find(u=>u.name===row.forward)?.avatar??game.actors?.find(a=>a.name===row.forward)?.img}:row.forward;
-  const forward=source ? '<small class="mail-source">'+(source.img?avatar(source.img):"")+'Переслано от '+esc(source.name)+'</small>' : "";
+  const source=typeof row.forward==="string"?{name:row.forward}:row.forward;
+  const portrait=source && (source.img || game.actors?.get?.(source.actor)?.img ||
+    game.users.get(source.user)?.avatar || game.users.find(u=>u.name===source.name)?.avatar ||
+    game.actors?.find(a=>a.name===source.name)?.img);
+  const forward=source ? '<small class="mail-source">'+avatar(portrait)+'Переслано от '+esc(source.name)+'</small>' : "";
   const counts=new Map();
   for (const emoji of Object.values(row.reactions??{})) if(emojis.includes(emoji)) counts.set(emoji,(counts.get(emoji)||0)+1);
   const reactions=[...counts].map(([e,n])=>'<button type="button" data-reaction="'+e+'" aria-pressed="'+(row.reactions?.[game.user.id]===e)+'">'+picture(e)+' '+n+'</button>').join("");
@@ -142,8 +147,10 @@ export function messageActions(row, selection) {
   if (row.body) options.push(["copy","fa-copy",selection ? "Копировать выделенное" : "Копировать текст"]);
   options.push(["forward","fa-share","Переслать"],["react","fa-smile","Реакция"],
     ["pin","fa-thumbtack",row.pinned?"Открепить":"Закрепить"],["select","fa-check-circle","Выделить сообщение"]);
+  if(row.attachment?.sticker)
+    options.push(["addStickerSet","fa-folder-plus","Добавить коллекцию"]);
   if(row.from===game.user.id){
-    if(!row.dice)options.push(["edit","fa-pen","Изменить"]);
+    if(!row.dice&&!row.attachment?.sticker)options.push(["edit","fa-pen","Изменить"]);
     options.push(["delete","fa-trash","Удалить у всех"]);
   }
   return options.map(([id,icon,label])=>'<button type="button" data-act="'+id+'"><i class="fas '+icon+'"></i>'+label+'</button>').join("");

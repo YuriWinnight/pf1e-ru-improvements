@@ -54,25 +54,102 @@ async function stored(action, key, file, name="files") {
     tx.onabort = tx.onerror = () => reject(tx.error || request.error);
   });
 }
-export async function stage(file) {
+// Separate durable key. Delivery and thumbnail cleanup only remove temporary keys.
+export {stickerLibrary} from "./mail-library.js";
+export function localStickers(packs) {
+  const key = ["stickers", game.world.id, game.user.id].join("/");
+  return packs ? stored("put", key, packs) : stored("get", key);
+}
+export async function stage(file, collection) {
   checkFileSize(file?.size);
+  if(collection&&!collection.remote)for(const image of collection.images)checkFileSize(image.size);
   const key = [game.world.id, game.user.id, foundry.utils.randomID()].join(".");
-  await stored("put", key, file);
+  const staged=collection?.remote?{id:collection.id,key:collection.key,owner:collection.owner,remote:true}:collection;
+  await stored("put", key, staged?{file,collection:staged}:file);
   return {key, name: file.name || "Изображение.png", type: file.type || "application/octet-stream", size: file.size};
 }
 export const discard = ref => ref?.key ? stored("delete", ref.key) : Promise.resolve();
-export async function pack(ref) {
+// Store one copy of each shared revision per conversation. Pages without a
+// letter are not chat entries. Split large packs across independent socket writes.
+function partsFor(journal,id,from){
+  const parts=[];
+  for(const page of journal.pages){
+    const part=page.getFlag(MODULE,"stickerSet");
+    if(part?.id===id && part.from===from)parts.push({page,part});
+  }
+  return parts.sort((a,b)=>a.part.index-b.part.index);
+}
+export async function publishSet(journal,collection){
+  const {id,name,images}=collection,from=game.user.id;
+  const existing=partsFor(journal,id,from);
+  const chunks=[];
+  let bytes=0;
+  for(const image of images){
+    checkFileSize(image.size);
+    if(!chunks.length||bytes+image.size>3*MiB){chunks.push([]);bytes=0;}
+    chunks.at(-1).push(image);
+    bytes+=image.size;
+  }
+  let offset=0;
+  for(const [index,chunk] of chunks.entries()){
+    const start=offset;offset+=chunk.length;
+    if(existing.some(p=>p.part.index===index))continue;
+    const stickers=[];
+    for(const [i,image] of chunk.entries())stickers.push({uid:collection.uids?.[start+i],name:image.name,type:image.type,data:await encodeFile(image)});
+    const stickerSet={id,name,from,key:collection.key||id,owner:collection.owner||from,index,total:chunks.length,stickers};
+    const created=await journal.createEmbeddedDocuments("JournalEntryPage",[{
+      type:"text",name:"Коллекция стикеров",flags:{[MODULE]:{stickerSet}}
+    }],{renderSheet:false});
+    if(!created?.length)throw Error("Не удалось сохранить коллекцию стикеров.");
+  }
+  return id;
+}
+export function sharedSet(row){
+  const journal=row.page?.parent, file=row.attachment;
+  if(!journal||!file?.sticker||!file.data)return;
+  // Old letters only held the sticker itself. Reuse an exact match already
+  // shared by this sender in this conversation, never a similarly named file.
+  const ids=new Set();
+  if(file.setId)ids.add(file.setId);
+  else for(const page of journal.pages){
+    const part=page.getFlag(MODULE,"stickerSet");
+    if(part?.id&&part.from===row.from&&part.stickers?.some(s=>s.data===file.data))ids.add(part.id);
+  }
+  for(const id of ids){
+    const parts=partsFor(journal,id,row.from).map(p=>p.part);
+    if(!parts.length||parts.some((p,i)=>p.index!==i||p.total!==parts.length||!Array.isArray(p.stickers)))continue;
+    const stickers=parts.flatMap(p=>p.stickers);
+    if(stickers.some(s=>s.data===file.data))return {id,key:parts[0].key||id,owner:parts[0].owner||row.from,name:parts[0].name,stickers};
+  }
+}
+export async function removeUnusedSet(journal,id,from){
+  if(!id||from!==game.user.id)return;
+  for(const page of journal.pages){
+    const letter=page.getFlag(MODULE,"letter");
+    if(letter?.from===from&&letter.attachment?.setId===id)return;
+  }
+  const ids=partsFor(journal,id,from).map(p=>p.page.id);
+  if(ids.length)await journal.deleteEmbeddedDocuments("JournalEntryPage",ids);
+}
+export async function pack(ref,journal) {
   if (!ref) return null;
-  const file = await stored("get", ref.key);
+  const staged = await stored("get", ref.key);
+  const file = staged?.file??staged;
   if (!file) throw new Error("Временная копия вложения недоступна.");
   checkFileSize(file.size);
-  const data = await new Promise((resolve,reject) => {
+  const data = await encodeFile(file);
+  const set=ref.sticker&&staged.collection;
+  const setId=set?(set.remote?set.id:await publishSet(journal,set)):undefined;
+  const link=setId?{setId,setKey:set.key||setId,setOwner:set.owner||game.user.id,remote:!!set.remote}:{};
+  return { name:ref.name, type:ref.type, size:file.size, data, ...(ref.voice?{voice:true,duration:ref.duration}:{}), ...(ref.sticker && category(file)==="image"?{sticker:true,...link}:{}) };
+}
+export function encodeFile(file) {
+  return new Promise((resolve,reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",")+1));
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-  return { name:ref.name, type:ref.type, size:file.size, data, ...(ref.voice?{voice:true,duration:ref.duration}:{}) };
 }
 export function category(file) {
   if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(file.type)) return "image";

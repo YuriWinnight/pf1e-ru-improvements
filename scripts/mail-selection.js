@@ -1,4 +1,4 @@
-// Only the context menu starts selection. Shift and drag extend an existing selection.
+// Drag across the empty part of a row to select. Text inside bubbles stays selectable.
 export function bindSelection(app){
   const list=app.root.querySelector(".pf1ru-conversation");
   const keyOf=e=>e.target.closest("li[data-key]")?.dataset.key;
@@ -17,15 +17,22 @@ export function bindSelection(app){
   let drag=null,skip=false;
   list.addEventListener("pointerdown",e=>{
     const key=keyOf(e);
-    if(e.button!==0||!eligible(key)||!app.selectedKeys.size)return;
+    if(e.button!==0||!eligible(key))return;
+    if(!app.selectedKeys.size&&e.target.closest("button,a,input,audio,video,[data-act]"))return;
+    const textRow=!app.selectedKeys.size&&e.target.closest(".mail-bubble")?e.target.closest("li[data-key]"):null;
     if(e.pointerType==="touch")return;
-    drag={key,id:e.pointerId,x:e.clientX,y:e.clientY,base:new Set(app.selectedKeys),select:!app.selectedKeys.has(key)};
+    drag={key,textRow,id:e.pointerId,x:e.clientX,y:e.clientY,base:new Set(app.selectedKeys),select:!app.selectedKeys.has(key)};
   });
   list.addEventListener("pointermove",e=>{
-    if(!drag||drag.id!==e.pointerId||!app.selectedKeys.size)return;
+    if(!drag||drag.id!==e.pointerId)return;
     if(!(e.buttons&1)){drag=null;return;}
     if(!drag.started&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
     if(!drag.started){
+      // A drag confined to one bubble still selects text for quoting.
+      if(drag.textRow){
+        const {top,bottom}=drag.textRow.getBoundingClientRect();
+        if(e.clientY>=top&&e.clientY<=bottom)return;
+      }
       drag.started=true;list.setPointerCapture(e.pointerId);
       list.classList.add("mail-drag-select");window.getSelection()?.removeAllRanges();
     }
@@ -61,8 +68,9 @@ export function paintSelection(app){
   root.classList.toggle("mail-selecting",!!keys.size);
   bar.querySelector("span").textContent="Выбрано · "+keys.size;
   const remove=bar.querySelector('[data-act="deleteSelected"]');
-  remove.disabled=[...keys].some(k=>app.entries.get(k)?.from!==game.user.id);
-  remove.title=remove.disabled?"Можно удалить только свои сообщения":"Удалить выбранные";
+  const own=[...keys].filter(k=>app.entries.get(k)?.from===game.user.id).length;
+  remove.disabled=!own;
+  remove.title=own?"Удалить свои сообщения ("+own+")":"Можно удалить только свои сообщения";
   for(const li of list.children){
     const on=keys.has(li.dataset.key);
     li.classList.toggle("mail-selected",on);

@@ -47,7 +47,17 @@ const groups = {
   },
   "HeaderButtons": { ShowToPlayers: "Показать игрокам" },
   "Types": { merchant: "Торговец", container: "Контейнер", vault: "Тайник" },
-  "Inspect": { OpenSheet: "Открыть лист", AddCurrency: "Добавить валюту" },
+  "Applications.DropItem": {
+    Title: "Выбрасывание предмета", Header: "Вы выбрасываете: {item_name}", SubmitNoTarget: "Создать как новый объект"
+  },
+  "Inspect": {
+    Owner: "Как владелец объекта, вы можете изменить его содержимое.",
+    OpenSheet: "Открыть лист", AddCurrency: "Добавить валюту",
+    AsActor: "Вы осматриваете содержимое от лица {actorName}.",
+    Take: "Взять", Leave: "Уйти", Destroyed: "Здесь больше ничего не осталось.",
+    SplitCurrencies: "Разделить валюту на {num_players} человек", SplitAll: "Разделить на {num_players} человек",
+    SplitItems: "Разделить предметы на {num_players} человек"
+  },
   "HUD": { Configure: "Настроить объект" },
   "Dialogs.TextEditor": { Title: "Редактор текста" },
   "Dialogs.ClearMerchantLog": {
@@ -236,6 +246,8 @@ const groups = {
 export const ITEM_PILES_RU = Object.fromEntries(Object.entries(groups).flatMap(([group, entries]) =>
   Object.entries(entries).map(([key, value]) => [`ITEM-PILES.${group}.${key}`, value])
 ));
+
+ITEM_PILES_RU["ITEM-PILES.Items"] = "Предметы";
 
 // These are literal UI strings in the installed Svelte templates, not global i18n keys.
 export const ITEM_PILES_LITERAL_RU = {

@@ -1,0 +1,81 @@
+.pf1ru-inbox .pf1ru-conversation .mail-bubble:has(.mail-sticker) {
+  border:none;box-shadow:none;background:none;--bubble-bg:transparent;padding:3px;
+}
+.pf1ru-inbox .mail-bubble:has(.mail-sticker)::before,
+.pf1ru-inbox .mail-bubble:has(.mail-sticker)::after {display:none}
+.pf1ru-inbox .pf1ru-conversation button.mail-sticker,
+.pf1ru-inbox .pf1ru-conversation button.mail-sticker:is(:hover,:focus) {
+  display:block;background:none;border:0;padding:0;box-shadow:none;margin:3px auto;
+  width:155px;height:auto;max-width:100%;line-height:0;cursor:zoom-in;
+}
+.pf1ru-inbox .mail-sticker img {display:block;width:100%;max-height:160px;object-fit:contain;border:0;background:none}
+/* Both panels stay mounted so scrolling, category and collection are preserved. */
+.pf1ru-inbox .mail-emoji:not([hidden]) {
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  bottom:calc(100% - 4px);overflow:hidden;height:min(348px,55vh,max(138px,calc(var(--mail-panel-height,400px) - 104px)));
+  --mail-green:var(--accent,#346558);--mail-line:#3b544b35;--mail-edge:8px;
+}
+.pf1ru-inbox .mail-emoji [hidden] {display:none!important}
+.mail-emoji .mail-emotes {
+  display:grid;grid-template-columns:38px minmax(0,1fr);grid-template-rows:24px minmax(0,1fr);
+  min-height:0;gap:4px;
+}
+.mail-picker-tabs {display:flex;gap:3px;padding-top:5px;border-top:1px solid var(--mail-line)}
+.pf1ru-inbox .mail-picker-tabs button {
+  flex:1;height:30px;background:transparent;color:inherit;font-weight:600;
+  box-shadow:none;border:0;border-radius:6px;white-space:nowrap;margin:0;
+}
+.pf1ru-inbox .mail-picker-tabs button:hover {background:#315f5417}
+.pf1ru-inbox .mail-picker-tabs button[aria-selected=true] {background:var(--mail-green);color:white}
+.pf1ru-inbox .mail-picker-tabs i {margin-right:4px}
+.pf1ru-inbox .mail-stickers {position:relative;overflow:auto;align-content:start;min-height:0;gap:5px;padding:3px;container-type:inline-size}
+.mail-emoji .mail-stickers .sticker-grid {max-height:unset;grid-template-columns:repeat(auto-fill,minmax(65px,1fr));min-height:65px;gap:3px;padding:3px}
+.mail-emoji .mail-stickers .sticker-grid button {width:100%;height:68px}
+.mail-stickers .sticker-toolbar small {line-height:1.15}
+.mail-emoji .sticker-toolbar :is(input,select) {width:0;height:30px;border-radius:5px}
+@container (max-width:275px) {
+  .sticker-toolbar small {display:none}
+  .mail-emoji .sticker-toolbar {gap:3px;flex-wrap:wrap}
+  .mail-emoji .mail-stickers .sticker-toolbar :is(select,input) {flex:1 0 100%}
+  .mail-emoji .sticker-toolbar button {flex-grow:1}
+}
+.mail-stickers {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;color:#243b34}
+.mail-stickers[aria-busy=true] {opacity:.72;pointer-events:none}
+.mail-stickers .sticker-toolbar {display:flex;align-items:center;gap:6px}
+.mail-stickers .sticker-toolbar :is(strong,input,select) {min-width:0;flex:1}
+.mail-stickers button {min-height:32px;min-width:32px;margin:0;width:auto;border-radius:calc(var(--mail-edge)*.6);padding:0 8px;line-height:30px;color:inherit;flex:none}
+.mail-stickers .sticker-toolbar button i {margin:0}
+.pf1ru-inbox .mail-stickers .sticker-download {
+  position:absolute;z-index:2;inset:0 auto auto 0;width:max-content;max-width:calc(100% - 4px);
+  display:flex;align-items:center;gap:6px;line-height:1.2;padding:6px 10px;
+  color:#243b34;background:#faf9f2;border:1px solid #87978f;box-shadow:0 2px 6px #0003;
+}
+.pf1ru-inbox .mail-stickers .sticker-download:hover {background:#dcece3}
+.pf1ru-inbox .mail-stickers .sticker-download i {margin:0}
+.mail-stickers [data-sticker-action=remove] {color:#893830}
+.mail-stickers :is([data-sticker-action=save],[data-sticker-action=add]) {background:var(--mail-green);color:white}
+.mail-stickers .sticker-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:5px;max-height:min(45vh,365px);overflow:auto;padding:6px;border-block:1px solid var(--mail-line)}
+.mail-stickers .sticker-grid p {grid-column:1/-1;margin:18px;text-align:center}
+.mail-stickers .sticker-grid button {position:relative;background:none;padding:4px;border:none;height:85px}
+.mail-stickers .sticker-grid button:hover {background:#39675922;box-shadow:inset 0 0 0 1px var(--mail-line)}
+.mail-stickers .sticker-grid img {width:100%;height:100%;object-fit:contain;border:none}
+.mail-stickers .sticker-grid i {position:absolute;top:3px;right:3px;background:#983d35;border-radius:50%;color:white;padding:3px 5px}
+
+
+.mail-draft {position:relative;min-width:0}
+.pf1ru-compose .mail-draft {margin:4px 0}
+.pf1ru-inbox .mail-draft textarea {display:block;width:100%;margin:0;line-height:1.55;white-space:pre-wrap;overflow-wrap:break-word}
+.mail-draft .mail-draft-view {
+  position:absolute;overflow:hidden;pointer-events:none;user-select:none;box-sizing:border-box;
+  white-space:pre-wrap;overflow-wrap:break-word;color:var(--ink,#242e2b);text-shadow:none;
+}
+.mail-draft:not(.illustrated) .mail-draft-view {display:none}
+.mail-draft.illustrated textarea {color:transparent!important;caret-color:var(--ink,#242e2b);text-shadow:none}
+.mail-draft.illustrated textarea::selection {background:#80b8de85;color:transparent}
+.mail-draft-symbol {position:relative;color:transparent}
+.mail-draft-symbol .mail-glyph {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(1.35em,100%);height:auto;aspect-ratio:1;overflow:hidden;font-size:inherit;
+}
+
+.mail-stickers > small {font-size:11px;line-height:1.2;opacity:.85}

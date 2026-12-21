@@ -1,4 +1,4 @@
-.mail-bubble .mail-source .mail-avatar {width:23px;height:23px;visibility:visible;border-radius:50%;object-fit:cover;object-position:top}
+.mail-bubble .mail-source .mail-avatar {width:23px;height:23px;border-radius:50%;object-fit:cover;object-position:top}
 .mail-edit textarea {margin:4px 0 10px;resize:vertical}
 .mail-bubble .mail-source {display:flex;align-items:center;gap:5px;line-height:1.25;color:#346552;margin:4px 0}
 .mail-bubble footer {align-items:center;gap:5px}
@@ -57,19 +57,23 @@
 .mail-roll-result .dice-rolls .roll {display:inline-block}
 .mail-roll-result .dice-rolls .discarded {opacity:.45;text-decoration:line-through}
 /* Select one message, drag across a range or use Shift. */
-.mail-selecting .pf1ru-conversation > li[data-key] {width:100%;max-width:100%;position:relative;padding-left:23px;padding-block:2px;border-radius:7px}
-.pf1ru-conversation > li[data-key] .mail-check-select {position:absolute;left:0;top:50%;transform:translateY(-50%);width:18px;height:18px;border:1.5px solid #66877d;background:#fcfcfc66;display:none;place-items:center;border-radius:50%;margin:0;padding:0;font-size:11px;line-height:1}
-.pf1ru-conversation .mail-check-select i {visibility:hidden}
+.pf1ru-inbox.mail-selecting .pf1ru-conversation > li[data-key] {box-sizing:border-box;width:100%;max-width:100%;position:relative;padding:4px 5px 4px 26px;margin:0;border-radius:8px;background-clip:padding-box}
+.pf1ru-inbox.mail-selecting .pf1ru-conversation > li[data-key] + li[data-key] {margin-top:3px}
+.pf1ru-conversation > li[data-key] .mail-check-select {position:absolute;left:4px;top:50%;transform:translateY(-50%);width:18px;height:18px;border:1.5px solid #66877d;background:#fcfcfc66;display:none;place-items:center;border-radius:50%;margin:0;padding:0;font-size:11px;line-height:1}
+.pf1ru-conversation .mail-check-select i {display:none}
 .mail-selecting .pf1ru-conversation > li[data-key] .mail-check-select {display:grid}
-.pf1ru-conversation > li[data-key].mail-selected {background:#338a7830;box-shadow:0 0 0 3px #338a7830}
+.pf1ru-conversation > li[data-key].mail-selected {background-color:#338a7830;box-shadow:none}
 .pf1ru-conversation > li[data-key].mail-selected .mail-check-select {background:#2d715f;color:white;border-color:#2d715f}
-.pf1ru-conversation .mail-selected .mail-check-select i {visibility:visible}
+.pf1ru-conversation .mail-selected .mail-check-select::after {content:"";width:5px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
 .pf1ru-inbox.mail-selecting .mail-bubble {cursor:pointer}
 .mail-selecting .pf1ru-conversation li *, .mail-drag-select * {user-select:none!important}
 .mail-selecting .pf1ru-compose {display:none}
 .pf1ru-inbox .mail-selection {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 14px 12px 25px;background:#34625313}
 .mail-selection span {flex:auto;font-weight:bold}
 .pf1ru-inbox .mail-selection button {width:auto;min-width:30px;height:30px;line-height:1;margin:0;background:transparent;border:0;border-radius:6px}
+.pf1ru-inbox .mail-selection button[data-act=deleteSelected] {background:#a6312412;color:#8f2d23;padding-inline:8px}
+.pf1ru-inbox .mail-selection button[data-act=deleteSelected]:hover:enabled {background:#a6312426}
+@container (max-width:415px){.pf1ru-inbox .mail-selection button[data-act=deleteSelected] b {display:none}}
 .pf1ru-inbox .mail-selection button[data-act=sendSelected] {background:#305e51;color:white;padding-inline:10px}
 .pf1ru-inbox .mail-selection button:disabled {opacity:.38;cursor:not-allowed}
 @container (max-width:335px){.pf1ru-inbox .mail-selection b {display:none}.pf1ru-inbox .mail-selection {gap:2px;padding:7px 5px 16px 21px;font-size:12px}}

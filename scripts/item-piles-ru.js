@@ -89,9 +89,34 @@ function translateItemCategories(root) {
   }
 }
 
+const shares = ["", "одного", "двоих", "троих", "четверых", "пятерых", "шестерых", "семерых", "восьмерых", "девятерых", "десятерых"];
+function translatePileInventory(root) {
+  if (!root.matches(".item-pile-inventory")) return;
+  for (const element of root.querySelectorAll(".window-title, a.item-piles-highlight, footer.sheet-footer button")) {
+    if (element.closest(protectedContent)) continue;
+    for (const node of element.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      const label = node.data.trim();
+      let next;
+      if (element.matches(".window-title") && label === "Default Item Pile") next = "Обычный Item Pile";
+      if (element.matches("a") && /^Change\.?$/.test(label)) next = "Сменить персонажа";
+      if (element.matches("button")) {
+        const match = /^(Разделить(?: валюту| предметы)? на) (\d+) человек$/.exec(label);
+        if (match) {
+          const n = Number(match[2]);
+          const ending = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? "человека" : "человек";
+          next = match[1] + " " + (shares[n] || n + " " + ending);
+        }
+      }
+      if (next && next !== label) node.data = node.data.replace(label, next);
+    }
+  }
+}
+
 function translateWindow(root) {
   if (!enabled()) return;
   translateItemCategories(root);
+  translatePileInventory(root);
   // These headers contain UI column labels; the rows below contain user data.
   for (const header of root.querySelectorAll(".item-piles-sortable-list-columns.header")) {
     const labels = Array.from(header.children, cell => cell.textContent.trim());

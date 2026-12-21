@@ -1025,3 +1025,8 @@
 }
 .sheet.actor.character .sheet-header .summary li.race-container > .race + div::-webkit-scrollbar { display: none; }
 .pf1 .form-fields .pf1ru-bind-actions { flex: 0 0 auto; width: auto; }
+
+#tooltip.pf1ru-low-light-tip, .locked-tooltip.pf1ru-low-light-tip {
+  text-align: left;
+  max-width: min(440px, calc(100vw - 120px));
+}

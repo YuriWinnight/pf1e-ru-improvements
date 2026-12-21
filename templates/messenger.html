@@ -52,7 +52,7 @@
       <button type="button" data-act="unselect" title="Отменить выделение (Esc)"><i class="fas fa-times"></i></button>
       <span></span>
       <button type="button" data-act="copySelected" title="Копировать"><i class="fas fa-copy"></i></button>
-      <button type="button" data-act="deleteSelected" title="Удалить выбранные"><i class="fas fa-trash"></i></button>
+      <button type="button" data-act="deleteSelected" title="Удалить выбранные"><i class="fas fa-trash"></i> <b>Удалить</b></button>
       <button type="button" data-act="sendSelected" title="Переслать"><i class="fas fa-share"></i> <b>Переслать</b></button>
     </div>
     <form class="pf1ru-compose"><div class="mail-context" hidden><span></span><button type="button" data-act="cancelContext" title="Отменить"><i class="fas fa-times"></i></button></div>
@@ -65,7 +65,14 @@
         <button type="button" data-act="voice" aria-label="Записать голосовое сообщение" title="Записать голосовое сообщение"><i class="fas fa-microphone"></i></button>
         <button type="button" data-act="emoji" title="Эмодзи"><i class="far fa-smile"></i></button>
         <button type="submit" title="Отправить"><i class="fas fa-paper-plane"></i></button></div>
-      <div class="mail-emoji" hidden></div>
+      <div class="mail-emoji" hidden>
+        <div class="mail-emotes" role="tabpanel" aria-label="Эмодзи"></div>
+        <section class="mail-stickers" role="tabpanel" aria-label="Стикеры" hidden></section>
+        <div class="mail-picker-tabs" role="tablist" aria-label="Выбор оформления">
+          <button type="button" role="tab" data-act="emotes" aria-selected="true"><i class="far fa-smile"></i> Эмодзи</button>
+          <button type="button" role="tab" data-act="stickers" aria-selected="false"><i class="far fa-note-sticky"></i> Стикеры</button>
+        </div>
+      </div>
     </form>
   </main>
   </div>

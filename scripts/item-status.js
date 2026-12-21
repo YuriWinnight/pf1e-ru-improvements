@@ -1,3 +1,4 @@
+import {applyMaterialUpdate} from "./special-materials.js";
 const MODULE = "pf1e-ru-improvements";
 const PARTY = "pf1e-party-folder";
 const priceFields = ["price", "unidentified.price", "uses.pricePerUse"];
@@ -149,18 +150,22 @@ Hooks.on("renderItemSheet", (sheet, html) => {
   if (!game.user?.isGM && item?.system?.identified === false) {
     root.querySelectorAll(".action-parts").forEach(list=>list.remove());
   }
-  const panel = root.querySelector(".description-container .item-properties");
-  if (!panel || item?.system?.price == null || panel.querySelector(".pf1ru-artifact")) return;
   // Party Folder edits temporary PF1 documents through its own update method.
-  if (item.parent?.flags?.[PARTY]?.isParty && Object.hasOwn(item,"update") && !wrapped.has(item)) {
+  if (item?.parent?.flags?.[PARTY]?.isParty && Object.hasOwn(item,"update") && !wrapped.has(item)) {
     const update = item.update.bind(item);
-    item.update = (changes = {}, options) => {
+    item.update = async (changes = {}, options) => {
+      // The stash bypasses preUpdateItem. Run the same steps in sheet order,
+      // including artifact price handling after enhancement calculations.
       const patch = foundry.utils.expandObject(changes);
-      statusUpdate(item, patch);
-      return update(patch, options);
+      if (applyMaterialUpdate(item, patch) === false) return item;
+      const expanded = foundry.utils.expandObject(patch);
+      statusUpdate(item, expanded);
+      return update(expanded, options);
     };
     wrapped.add(item);
   }
+  const panel = root.querySelector(".description-container .item-properties");
+  if (!panel || item?.system?.price == null || panel.querySelector(".pf1ru-artifact")) return;
   const enabled = item.getFlag(MODULE,"artifact") === true;
   const trueName = item.getFlag(MODULE,"curse")?.trueName;
   const name = root.querySelector('input[name="name"]');

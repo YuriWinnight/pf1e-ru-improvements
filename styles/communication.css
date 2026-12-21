@@ -1,4 +1,5 @@
-@import url("./mail-extras.css?v=1.13.10");
+@import url("./mail-extras.css?v=1.14.4");
+@import url("./mail-stickers.css?v=1.14.4");
 @import url("./target-window.css?v=1.13.10");
 
 .chat-message:has(.message-sender > .pf1ru-chat-portrait) > .message-header {
@@ -78,7 +79,11 @@
 .mail-heading .active,.mail-heading [aria-expanded=true],.mail-heading [aria-pressed=true] {background:#52736322;border-radius:5px;}
 .pf1ru-sound-settings {padding:5px 12px;background:#8e977d19;}
 .pf1ru-conversation {flex:1;overflow:auto;min-height:0;margin:0;padding:7px 12px 12px;list-style:none;border-block:1px solid #92938255;}
-.pf1ru-conversation li {display:flex;align-items:flex-end;gap:6px;width:fit-content;max-width:96%;margin:4px 0 7px;}
+.pf1ru-conversation li {display:flex;align-items:flex-end;gap:6px;width:100%;max-width:100%;margin:0;padding:5px 0 6px;}
+.pf1ru-conversation > li[data-key]:not(.grouped) + li[data-key] {margin-top:0;}
+.pf1ru-conversation > li[data-key].grouped {margin-bottom:0;padding-bottom:0;}
+.pf1ru-conversation > li.grouped + li[data-key] {padding-top:2px;}
+.pf1ru-conversation > li[data-key] {user-select:none;}
 .pf1ru-conversation li.own {margin-left:auto;flex-direction:row-reverse;}
 .mail-bubble {--bubble-bg:#ffffff65;position:relative;min-width:0;padding:7px 10px;border:1px solid #858a792d;border-radius:var(--mail-corner);background:var(--bubble-bg);user-select:text;cursor:text;}
 .own .mail-bubble {--bubble-bg:#d0dfd4;border-color:#95ab9a;}
@@ -88,7 +93,8 @@
 .group-end.incoming .mail-bubble::after {content:"";position:absolute;right:calc(100% - 1px);bottom:8px;width:7px;height:8px;clip-path:polygon(100% 0,100% 100%,0 100%);background:var(--bubble-bg);}
 .group-end.own .mail-bubble::before,.group-end.own .mail-bubble::after {content:"";position:absolute;left:100%;right:auto;bottom:7px;width:8px;height:10px;transform:none;clip-path:polygon(0 0,100% 100%,0 100%);background:#95ab9a;}
 .group-end.own .mail-bubble::after {left:calc(100% - 1px);bottom:8px;width:7px;height:8px;background:var(--bubble-bg);}
-.pf1ru-conversation .grouped .mail-avatar {visibility:hidden;}
+.pf1ru-conversation .grouped > .mail-avatar,
+.pf1ru-conversation .grouped > .mail-fragment > .mail-avatar {visibility:hidden;}
 .pf1ru-conversation li.grouped {margin-bottom:2px;}
 .pf1ru-conversation li.grouped + li {margin-top:0;}
 .mail-bubble footer {display:flex;justify-content:flex-end;margin-top:3px;}

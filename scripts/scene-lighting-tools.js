@@ -55,6 +55,13 @@ Hooks.on("getSceneControlButtons", controls => {
   }
 });
 
+Hooks.on("renderSceneControls", (_app, html) => {
+  const root = html[0] ?? html;
+  for (const tool of root.querySelectorAll('[data-tool^="' + LIGHTING_TOOLS_MODULE + '-low-light-"]')) {
+    tool.dataset.tooltipClass = "pf1ru-low-light-tip";
+  }
+});
+
 // Flag-only updates do not always reinitialize light radii in Foundry 11.
 // Refresh on every client, including when the checkbox is changed manually.
 function refreshSceneLowLight(document, changes) {
