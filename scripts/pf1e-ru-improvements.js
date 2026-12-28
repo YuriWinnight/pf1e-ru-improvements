@@ -845,6 +845,24 @@ const RU_OVERRIDES = {
   "PF1.UsesAmmo": "использовать Боеприпасы",
   "PF1.EnhancementBonusOverride": "Учитывать бонус усиления",
   "PF1.CreateSpellbook": "Создать книгу заклинаний",
+  "PF1.LinkHelpClassAssociations": "Предметы, привязанные к классу, автоматически добавляются персонажу при достижении соответствующего уровня класса. В отличие от других типов привязки предметов, для этой привязки необходимо использовать предметы из библиотеки.",
+  "PF1.EditSkill": "Редактирование навыка",
+  "PF1.TraitType": "Тип штриха",
+  "PF1.Trait.Combat": "Боевой",
+  "PF1.Trait.Magic": "Магический",
+  "PF1.Trait.Faith": "Веры",
+  "PF1.Trait.Social": "Социальный",
+  "PF1.Trait.Campaign": "Кампании",
+  "PF1.Trait.Cosmic": "Небесный",
+  "PF1.Trait.Equipment": "Снаряжения",
+  "PF1.Trait.Exemplar": "Образцовый",
+  "PF1.Trait.Faction": "Фракции",
+  "PF1.Trait.Family": "Семьи",
+  "PF1.Trait.Mount": "Скакуна",
+  "PF1.Trait.Race": "Народа",
+  "PF1.Trait.Region": "Региона",
+  "PF1.Trait.Religion": "Религии",
+  "PF1.Trait.Drawback": "Недостаток",
   "PF1.DC": "СЛ",
   "PF1.DCThreshold": "СЛ {threshold}",
   "PF1.Normal": "Обычный бросок",
@@ -1200,6 +1218,9 @@ function refreshLocalizedPf1Config() {
   if (!globalThis.pf1?.config) return;
 
   const entries = [
+    ...Object.keys(pf1.config.traitTypes ?? {})
+      .map(key => [pf1.config.traitTypes, key, "PF1.Trait." + key.charAt(0).toUpperCase() + key.slice(1)])
+      .filter(([, , path]) => Object.hasOwn(RU_OVERRIDES, path)),
     [pf1.config.weaponGroups, "axes", "PF1.WeaponGroupAxes"],
     [pf1.config.weaponGroups, "bladesHeavy", "PF1.WeaponGroupBladesHeavy"],
     [pf1.config.weaponGroups, "bladesLight", "PF1.WeaponGroupBladesLight"],

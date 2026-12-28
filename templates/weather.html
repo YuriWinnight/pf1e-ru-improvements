@@ -1,0 +1,70 @@
+<div class="pw-panel">
+  <div class="pw-scroll">
+    <div class="pw-head"><h2>Климат</h2><button type="button" class="pw-link" data-do="rules"><i class="fas fa-book-open"></i> Правила погоды</button></div>
+    <div class="pw-climates">
+      <button data-climate="cold" type="button"><img src="icons/environment/wilderness/cave-entrance-mountain-blue.webp" alt="">Холодный</button>
+      <button data-climate="temperate" type="button"><img src="icons/environment/wilderness/tree-oak.webp" alt="">Умеренный</button>
+      <button data-climate="tropical" type="button"><img src="icons/environment/wilderness/island.webp" alt="">Тропический</button>
+    </div>
+    <div class="pw-options">
+      <label>Сезон<select name="season"><option value="winter">Зима</option><option value="spring">Весна</option><option value="summer">Лето</option><option value="autumn">Осень</option></select></label>
+      <label>Местность<select name="altitude"><option value="sea">Уровень моря</option><option value="low">Низменности</option><option value="mountain">Горные районы</option></select></label>
+      <label>Осадки<select name="frozen"><option value="no">Незамёрзшие</option><option value="yes">Замёрзшие</option></select></label>
+      <label>Что определить<select name="mode"><option value="both">Всё вместе</option><option value="temperature">Только температуру</option><option value="precipitation">Только осадки</option></select></label>
+    </div>
+    <details class="pw-conditions"><summary>Особые условия <span data-count></span></summary>
+      <div class="pw-checks">
+        <label><input type="checkbox" name="conditions" value="dry_plain">Засушливые равнины (+6 °C)</label>
+        <label><input type="checkbox" name="conditions" value="high_mountain">Высокогорье (−11 °C)</label>
+        <label data-cold><input type="checkbox" name="conditions" value="near_pole">До 500 миль от полюса (−7 °C)</label>
+        <label data-cold><input type="checkbox" name="conditions" value="polar">До 250 миль от полюса (−12 °C)</label>
+      </div>
+    </details>
+    <div class="pw-actions">
+      <label><input type="checkbox" name="whisper">Итог в чат ГМ</label>
+      <button type="button" data-do="generate" class="pw-main"><i class="fas fa-dice-d20"></i> Сгенерировать погоду</button>
+    </div>
+    <div class="pw-result" aria-live="polite"></div>
+    <div class="pw-date" hidden>
+      <span><i class="far fa-calendar"></i> Игровая дата</span>
+      <input type="number" aria-label="День" name="day" min="1"> .
+      <input type="number" aria-label="Месяц" name="month" min="1"> .
+      <input type="number" aria-label="Год" name="year">
+      <button type="button" data-do="calendar"><i class="fas fa-calendar-plus"></i> Записать в календарь</button>
+    </div>
+    <div class="pw-head"><h2>Звуковой фон</h2><span data-sound></span></div>
+    <div class="pw-mix"></div>
+    <div class="pw-mix-buttons">
+      <button type="button" class="pw-link" data-do="sound" title="Перевести три дорожки в автоматический режим и включить звук"><i class="fas fa-cloud-sun-rain"></i> Подобрать по погоде</button>
+      <button type="button" class="pw-link" data-do="stop"></button>
+    </div>
+    <p class="pw-hint">Автодорожки меняются вместе с анимациями. Для ручного управления выберите запись в нужной строке.</p>
+    <div class="pw-head"><h2>Эффекты на листах</h2>
+      <div class="pw-links"><button type="button" class="pw-link" data-do="read" title="Отметить эффекты, действующие хотя бы у одного из выбранных персонажей">Из листов</button><button type="button" class="pw-link" data-do="reset">Из прогноза</button><button type="button" class="pw-link" data-do="clear">Снять галочки</button></div>
+    </div>
+    <div class="pw-storm">
+      <label><input type="checkbox" name="storm"><i class="fas fa-bolt"></i> Гроза</label>
+      <span>Сильный дождь, грозовой ветер и вспышки молний</span>
+      <details hidden><summary>Правила грозы</summary>
+        <div data-hail></div>
+        Каждые 10 минут молния поражает случайное существо без укрытия. Урон электричеством 10d8, при успешном испытании Реакции со СЛ 18 — половина. Металлический доспех даёт штраф −4 к испытанию. Урон назначает ГМ.
+      </details>
+    </div>
+    <div class="pw-groups"></div>
+    <div class="pw-targets">
+      <select aria-label="Кому применить эффекты" name="targets">
+        <option value="scene">Все на сцене</option>
+        <option value="selected">Выделенные токены</option>
+        <option value="players">Все герои игроков</option>
+      </select>
+      <button type="button" class="pw-main" data-do="apply"><i class="fas fa-users"></i> <span></span></button>
+      <button type="button" data-do="delete" title="Удалить отмеченные эффекты из листов" aria-label="Удалить отмеченные эффекты из листов"><i class="fas fa-trash"></i></button>
+    </div>
+    <p class="pw-hint">Отмеченные эффекты включатся, остальные погодные эффекты отключатся.</p>
+  </div>
+  <div class="pw-footer">
+    <div><b><i class="fas fa-globe"></i> Анимации на всех картах</b><span data-state></span></div>
+    <button type="button" data-do="broadcast" title="Показать отмеченные явления и облачность из прогноза"><i class="fas fa-cloud-showers-heavy"></i> Применить</button>
+    <button type="button" data-do="toggle"></button>
+  </div>
+</div>

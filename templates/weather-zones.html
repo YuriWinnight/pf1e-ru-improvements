@@ -1,0 +1,42 @@
+<section class="wz-panel">
+  <header><i class="fas fa-cloud-showers-heavy"></i><div><b>{{scene}}</b><small>Укрытия от осадков, молний и уличных звуков</small></div></header>
+  <div class="wz-body">
+    <section class="wz-setup">
+      <label>Высота новых зон<select name="floor"></select></label>
+      <div class="wz-range" hidden>
+        <label>От<input type="number" step="any" name="bottom"></label>
+        <label>До, не включая<input type="number" step="any" name="top"></label>
+      </div>
+      <div class="wz-tools">
+        <button data-do="detect"><i class="fas fa-vector-square"></i> Найти по стенам</button>
+        <button data-do="pick"><i class="fas fa-crosshairs"></i> Выбрать кликом</button>
+        <button data-do="draw"><i class="fas fa-pen-nib"></i> Нарисовать</button>
+      </div>
+      <button data-do="animations"><i class="fas fa-wind"></i> Локальные анимации</button>
+      <p>Замкнутые стены и двери образуют комнаты. Открытая дверь сохраняет границу. Перед добавлением можно проверить контуры.</p>
+    </section>
+    <section class="wz-edit" hidden>
+      <label>Название<input name="zoneName" maxlength="64" required></label>
+      <label>Цвет контура<input name="color" type="color"></label>
+      <div class="wz-range">
+        <label>От<input name="min" type="number" step="any" placeholder="Без границы"></label>
+        <label>До, не включая<input name="max" type="number" step="any" placeholder="Без границы"></label>
+      </div>
+      <div class="wz-tools wz-partitions">
+        <button data-do="divide"><i class="fas fa-columns"></i> Перегородка</button>
+        <button data-do="clear-dividers"><i class="fas fa-eraser"></i> Убрать перегородки</button>
+      </div>
+      <p>Перетаскивайте вершины. Щелчок по линии добавит точку, ПКМ по вершине удалит её. Shift отключает привязку к сетке.</p>
+    </section>
+    <div class="wz-note" role="status" hidden></div>
+    <div class="wz-title"><b>Зоны на сцене</b><span></span>
+      <button data-do="delete-all" hidden><i class="fas fa-trash"></i> Удалить все зоны</button>
+    </div>
+  </div>
+  <div class="wz-list"></div>
+  <footer hidden>
+    <button data-do="undo" title="Отменить шаг (Ctrl+Z)"><i class="fas fa-undo"></i></button>
+    <button data-do="cancel">Отмена</button>
+    <button data-do="save"><i class="fas fa-check"></i> Сохранить</button>
+  </footer>
+</section>

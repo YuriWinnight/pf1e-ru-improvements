@@ -1180,7 +1180,7 @@ Hooks.on("deleteJournalEntryPage",page=>{
   if(!state || !flag(page,"letter")) return;
   const letter=flag(page,"letter");
   localRolls.delete(letter.nonce);
-  const id=!letter.attachment?.remote&&letter.attachment?.setId;
+  const id=letter.attachment?.setId;
   if(id&&letter.from===game.user.id){
     // Multi-delete fires once per page. Check references after the whole batch.
     const journal=page.parent;

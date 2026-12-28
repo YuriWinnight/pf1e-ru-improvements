@@ -64,7 +64,15 @@ export async function stage(file, collection) {
   checkFileSize(file?.size);
   if(collection&&!collection.remote)for(const image of collection.images)checkFileSize(image.size);
   const key = [game.world.id, game.user.id, foundry.utils.randomID()].join(".");
-  const staged=collection?.remote?{id:collection.id,key:collection.key,owner:collection.owner,remote:true}:collection;
+  // Keep the images until delivery, even for a remote link. A second
+  // client may not be able to read the sender's server-side files.
+  let staged=collection;
+  if(collection){
+    const id=collection.id||collection.key||foundry.utils.randomID();
+    staged={...collection,id,key:collection.key||id,owner:collection.owner||game.user.id};
+    if(collection.remote&&collection.images?.some(image=>image.size>fileLimit()*MiB))
+      staged={id,key:staged.key,owner:staged.owner,remote:true};
+  }
   await stored("put", key, staged?{file,collection:staged}:file);
   return {key, name: file.name || "Изображение.png", type: file.type || "application/octet-stream", size: file.size};
 }
@@ -82,6 +90,7 @@ function partsFor(journal,id,from){
 export async function publishSet(journal,collection){
   const {id,name,images}=collection,from=game.user.id;
   const existing=partsFor(journal,id,from);
+  if(existing.length&&existing.every(({part},i)=>part.index===i&&part.total===existing.length))return id;
   const chunks=[];
   let bytes=0;
   for(const image of images){
@@ -139,7 +148,13 @@ export async function pack(ref,journal) {
   checkFileSize(file.size);
   const data = await encodeFile(file);
   const set=ref.sticker&&staged.collection;
-  const setId=set?(set.remote?set.id:await publishSet(journal,set)):undefined;
+  let setId=set?.id;
+  if(set?.images?.length){
+    // publishSet reuses a complete revision in this conversation.
+    // If optional backup fails a valid server link can still be sent.
+    try{setId=await publishSet(journal,set);}
+    catch(error){if(!set.remote)throw error;console.warn(MODULE,"Копия набора",error);}
+  }
   const link=setId?{setId,setKey:set.key||setId,setOwner:set.owner||game.user.id,remote:!!set.remote}:{};
   return { name:ref.name, type:ref.type, size:file.size, data, ...(ref.voice?{voice:true,duration:ref.duration}:{}), ...(ref.sticker && category(file)==="image"?{sticker:true,...link}:{}) };
 }

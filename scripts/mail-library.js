@@ -1,7 +1,7 @@
 // A user's journal is a private subscription list and offline recovery copy.
 // The shared pack itself lives in Data and can be updated by its author alone.
 import {available,uploadCollection,serverCollection,collectionPath} from "./mail-sticker-store.js";
-import {localStickers,encodeFile,unpack} from "./mail-files.js";
+import {localStickers,encodeFile,unpack,sharedSet} from "./mail-files.js";
 const M="pf1e-ru-improvements",flag=(doc,key)=>doc?.getFlag(M,key);
 const random=()=>foundry.utils.randomID();
 const ownerOf=j=>flag(j,"stickerVault");
@@ -9,7 +9,7 @@ const vaultFor=id=>game.journal.find(j=>ownerOf(j)===id&&j.ownership?.default===
 const shelf=j=>flag(j,"stickerShelf")??[];
 const files=j=>Array.from(j.pages,p=>flag(p,"stickerFile")).filter(Boolean).sort((a,b)=>a.order-b.order);
 const same=(a,b)=>a.owner===b.owner&&a.key===b.key;
-const belongs=(item,pack)=>same(item,pack)&&!pack.removed?.includes(item.uid);
+const belongs=(item,pack)=>same(item,pack)&&!pack.removed?.includes(item.uid)&&(!pack.fileIds||pack.fileIds.includes(item.uid));
 const warn=e=>{console.warn(M,e);ui.notifications.warn("Стикеры · "+e.message);};
 let pending=Promise.resolve(),provisioning,refreshTimer,updateTimer;
 const queue=task=>{
@@ -22,10 +22,25 @@ async function createVault(id){
   return JournalEntry.create({name:"Стикеры · "+game.users.get(id).name,
     ownership:{default:0,[id]:3},flags:{[M]:{stickerVault:id,stickerShelf:[]}}},{renderSheet:false});
 }
+// A regular player may own pages, yet not have permission to create a
+// top-level JournalEntry. Provision an empty private shelf once per user.
+// No pack data or private keys travel through public user flags.
+const creating=new Set();
+async function prepareShelf(user){
+  if(game.users.activeGM?.id!==game.user.id||!game.user.isGM||user.isGM||
+    JournalEntry.canUserCreate?.(user)||vaultFor(user.id)||creating.has(user.id))return;
+  creating.add(user.id);
+  try{await createVault(user.id);}
+  catch(error){console.warn(M,"Личная библиотека",error);}
+  finally{creating.delete(user.id);}
+}
 async function personalVault(){
   const mine=vaultFor(game.user.id);
   if(mine||!(game.user.isGM||JournalEntry.canUserCreate?.(game.user)))return mine;
-  if(!provisioning)provisioning=createVault(game.user.id).finally(()=>provisioning=null);
+  if(!provisioning)provisioning=createVault(game.user.id).catch(error=>{
+    console.warn(M,"Личная библиотека",error);
+    return vaultFor(game.user.id);
+  }).finally(()=>provisioning=null);
   return provisioning;
 }
 async function insert(j,file){
@@ -36,6 +51,21 @@ async function insert(j,file){
 }
 // Cloud-backed sets use a private bookmark, not another copy of the media.
 const cache=new Map();
+function recoverFromThread(pack){
+  for(const journal of game.journal){
+    if(!flag(journal,"conversation")?.includes(game.user.id))continue;
+    for(const page of journal.pages){
+      const letter=flag(page,"letter"),a=letter?.attachment;
+      if(!a?.sticker||a.setOwner!==pack.owner||a.setKey!==pack.key||a.setId!==pack.id)continue;
+      const copy=sharedSet({...letter,page});
+      if(!copy||copy.owner!==pack.owner||copy.key!==pack.key)continue;
+      try{
+        const images=copy.stickers.map(s=>new File([unpack(s)],s.name,{type:s.type}));
+        return {...pack,images,uids:copy.stickers.map(s=>s.uid)};
+      }catch(error){console.warn(M,"Восстановление набора",error);}
+    }
+  }
+}
 async function read(j,refreshRemote=false){
   const items=files(j),packs=[];
   for(const pack of shelf(j)){
@@ -55,6 +85,10 @@ async function read(j,refreshRemote=false){
           const remote=await serverCollection(pack,stored||value);
           if(remote){cache.set(path,remote);stored=remote;}
         }catch(error){console.warn(M,error);}
+      }
+      if(!stored&&!images.length){
+        stored=recoverFromThread(pack);
+        if(stored)cache.set(path,stored);
       }
       if(stored)value={...pack,...stored,remoteId:stored.id};
       else if(!images.length)value.offline=true;
@@ -96,6 +130,8 @@ async function write(j,packs){
     if(meta.remote){
       cache.set(collectionPath(meta),{owner,key,id:meta.id,name:meta.name,images:pack.images,uids,remote:true});
     }else{
+      // Only include the current snapshot when repairing an incomplete shelf.
+      meta.fileIds=uids;
       // Users without file permissions retain the existing journal transport.
       for(const [index,image] of pack.images.entries()){
         const uid=uids[index];
@@ -118,7 +154,7 @@ async function write(j,packs){
   return read(j);
 }
 function legacy(pack){
-  if(pack.owner&&pack.key)return pack;
+  if(pack.owner&&pack.key)return pack.id?pack:{...pack,id:pack.key};
   const key=pack.id||random();
   let first;
   if(pack.id)for(const j of game.journal){
@@ -129,7 +165,7 @@ function legacy(pack){
         first={owner:part.owner||part.from,key:part.key||key,time:page._stats?.createdTime};
     }
   }
-  return {...pack,key:first?.key||key,owner:first?.owner||game.user.id,shared:!!first||pack.share===true};
+  return {...pack,id:pack.id||key,key:first?.key||key,owner:first?.owner||game.user.id,shared:!!first||pack.shared===true||pack.share===true};
 }
 async function migrate(j){
   const local=await localStickers().catch(e=>{console.warn(M,e);return null;});
@@ -154,14 +190,20 @@ async function migrate(j){
 export function stickerLibrary(packs){
   return queue(async()=>{
     const j=await personalVault();
-    if(!packs&&!j)return (await localStickers()??[]).map(legacy);
     if(!j){
-      const saved=packs.map(legacy);
+      const local=(await localStickers()??[]).map(legacy);
+      if(!packs)return local;
+      const saved=(typeof packs==="function"?await packs(local):packs).map(legacy);
       await localStickers(saved);
       ui.notifications.warn("Нет прав для создания личной библиотеки. Временная копия осталась на этом устройстве.");
       return saved;
     }
     await migrate(j);
+    if(typeof packs==="function"){
+      const current=await read(j);
+      const next=await packs(current);
+      return next===current?current:write(j,next);
+    }
     return packs?write(j,packs):read(j);
   });
 }
@@ -222,7 +264,12 @@ async function start(){
   await queue(async()=>{await migrate(mine);await sync(mine);});
   refresh(mine);
 }
+Hooks.on("createUser",prepareShelf);
+Hooks.on("createJournalEntry",j=>{
+  if(ownerOf(j)===game.user.id&&!provisioning)start().catch(warn);
+});
 Hooks.once("ready",()=>{
+  if(game.user.isGM)for(const user of game.users)prepareShelf(user);
   start().catch(warn);
   game.socket?.on("module."+M,msg=>{
     if(msg?.type!=="stickerRevision"||!/^[a-f0-9]{40}$/.test(msg.path))return;

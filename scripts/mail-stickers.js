@@ -40,44 +40,96 @@ async function exportPack(pack){
   saveDataToFile(JSON.stringify({format,version:1,name:pack.name,stickers}),"application/json",filename);
 }
 
-// A forwarded sticker keeps its author's key even after several hops.
-// A publisher's own revision and the sender of a particular letter can differ.
+async function snapshot(row){
+  const part=sharedSet(row);
+  if(!part)return;
+  return {id:part.id,key:part.key,owner:part.owner,name:label(part.name),
+    uids:part.stickers.map(s=>s.uid),images:await decodeStickers(part.stickers)};
+}
+
+async function remoteOrCopy(link,row){
+  try{
+    const pack=await serverCollection(link);
+    if(pack){
+      for(const image of pack.images)await validate(image);
+      return pack;
+    }
+  }catch(error){console.warn("pf1e-ru-improvements","Чтение набора",error);}
+  try{return await snapshot(row)??link;}
+  catch(error){console.warn("pf1e-ru-improvements","Копия набора",error);return link;}
+}
+
+// Retain the original author's link across forwards. Use only a revision
+// shared in this thread, never a private pack with a similar name.
 export async function forwardedSet(row){
   const file=row.attachment;
   if(file?.remote&&file.setKey&&file.setOwner)
-    return {id:file.setId,key:file.setKey,owner:file.setOwner,remote:true};
+    return remoteOrCopy({id:file.setId,key:file.setKey,owner:file.setOwner,remote:true},row);
+  try{
+    const pack=await snapshot(row);
+    if(pack)return pack;
+  }catch(error){console.warn("pf1e-ru-improvements","Копия набора",error);}
   if(!file?.setKey&&row.page?.parent){
     for(const page of row.page.parent.pages){
       const other=page.getFlag("pf1e-ru-improvements","letter"),a=other?.attachment;
       if(other?.from===row.from&&a?.sticker&&a.remote&&a.setKey&&a.setOwner&&a.data===file.data)
-        return {id:a.setId,key:a.setKey,owner:a.setOwner,remote:true};
+        return remoteOrCopy({id:a.setId,key:a.setKey,owner:a.setOwner,remote:true},{...other,page});
     }
   }
-  const pack=sharedSet(row);
-  if(pack)return {id:pack.id,key:pack.key,owner:pack.owner,name:label(pack.name),uids:pack.stickers.map(s=>s.uid),images:await decodeStickers(pack.stickers)};
-  // Only restore an explicitly shared legacy collection from the local shelf.
-  // Never publish an unrelated private collection containing the same picture.
   for(const local of await stickerLibrary()){
     if(!local.shared&&local.owner===game.user.id)continue;
-    if(file.setKey&&file.setKey!==local.key)continue;
+    if(file.setKey&&(file.setKey!==local.key||file.setOwner!==local.owner))continue;
     for(const image of local.images)if((!file.size||image.size===file.size)&&await encodeFile(image)===file.data)return local;
   }
 }
+
+// Old letters may predate collection links, or have lost the backing
+// folder. Retain the actual sticker and collect other known members of
+// the same set. Never mix unrelated images from a conversation.
+async function receivedCopy(row){
+  const f=row.attachment,owner=f.setOwner||row.from,key=f.setKey||f.setId;
+  const stickers=[f],seen=new Set([f.data]);
+  if(key)for(const page of row.page?.parent?.pages??[]){
+    const other=page.getFlag("pf1e-ru-improvements","letter"),a=other?.attachment;
+    if(!a?.sticker||!a.data||seen.has(a.data)||(a.setOwner||other.from)!==owner||(a.setKey||a.setId)!==key)continue;
+    stickers.push(a);seen.add(a.data);
+  }
+  return {owner,key:key||row.page?.id||foundry.utils.randomID(),id:foundry.utils.randomID(),partial:true,
+    name:"Полученные стикеры",images:await decodeStickers(stickers)};
+}
+
 export async function addReceivedSet(row,host){
   const source=await forwardedSet(row);
-  if(!source)return ui.notifications.warn("Набор этого стикера недоступен. Попросите отправителя прислать стикер из коллекции ещё раз.");
-  const packs=await stickerLibrary();
-  if(packs.some(p=>p.key===source.key&&p.owner===source.owner)){
-    checkSubscriptions();
-    return ui.notifications.info("Эта коллекция уже добавлена.");
-  }
-  const set=source.remote?await serverCollection(source):source;
-  if(!set?.images?.length)throw Error("Коллекция недоступна на сервере.");
-  if(set.remote)for(const image of set.images)await validate(image);
-  const updated=await stickerLibrary([...packs,{...set,name:label(set.name)||"Коллекция стикеров"}]);
-  host?.reloadSets?.(updated,updated.length-1);
+  const set=source?.images?.length?source:await receivedCopy(row);
+  let index,added=false;
+  // Read and merge inside the same queue slot, including rapid consecutive saves.
+  const updated=await stickerLibrary(async packs=>{
+    index=packs.findIndex(p=>p.key===set.key&&p.owner===set.owner);
+    const old=packs[index];
+    if(old&&!old.offline){
+      if(!set.partial&&old.id===set.id&&old.images.length===set.images.length)return packs;
+      if(!set.partial&&!set.remote&&(old.remote||old.images.length>set.images.length))return packs;
+      if(set.partial){
+        const known=new Set(await Promise.all(old.images.map(encodeFile)));
+        const extra=[];
+        for(const image of set.images)if(!known.has(await encodeFile(image)))extra.push(image);
+        if(!extra.length)return packs;
+        set.images=old.images.concat(extra);set.uids=old.uids;set.name=old.name;
+      }
+    }
+    const next=[...packs];
+    if(index<0)index=next.length;
+    next[index]={...set,name:label(set.name)||"Коллекция стикеров"};
+    added=true;
+    return next;
+  });
+  const saved=updated[index];
+  if(!saved?.images?.length)throw Error("Не удалось сохранить коллекцию стикеров.");
+  if(host?.reloadSets)host.reloadSets(updated,index);
+  else if(host)host.preferredSet={owner:saved.owner,key:saved.key};
   checkSubscriptions();
-  ui.notifications.info("Коллекция добавлена.");
+  if(set.partial&&added)return ui.notifications.warn("Полного набора нет в переписке. Сохранены доступные стикеры · "+saved.images.length);
+  ui.notifications.info(added?"Коллекция добавлена.":"Эта коллекция уже добавлена.");
 }
 export async function openStickers(host,send,signal,currentPeer){
   checkSubscriptions();
@@ -87,7 +139,9 @@ export async function openStickers(host,send,signal,currentPeer){
   try {packs=await stickerLibrary()??[];}
   catch(error){delete host.dataset.loaded;throw error;}
   if(signal.aborted)return;
-  let index=0,edit=!packs.length,urls=[],busy=false;
+  let index=Math.max(0,packs.findIndex(p=>p.owner===host.preferredSet?.owner&&p.key===host.preferredSet?.key));
+  delete host.preferredSet;
+  let edit=!packs.length,urls=[],busy=false;
   const revoke=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[];};
   signal.addEventListener("abort",revoke,{once:true});
   const button=(key,icon,title,show=false)=>'<button type="button" data-sticker-action="'+key+'" title="'+title+'" aria-label="'+title+'"><i class="fas fa-'+icon+'"></i>'+(show?" "+title:"")+'</button>';

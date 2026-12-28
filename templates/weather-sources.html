@@ -1,0 +1,33 @@
+<section class="wz-panel ws-panel">
+  <header><i class="fas fa-wind"></i><div><b>{{scene}}</b><small>Локальные анимации работают независимо от погоды</small></div></header>
+  <div class="ws-index">
+    <button data-op="new"><i class="fas fa-plus"></i> Добавить анимацию</button>
+    <p>ЛКМ по значку на карте открывает настройки. ПКМ включает или выключает эффект.</p>
+    <div class="wz-title"><b>На сцене</b><span></span></div>
+    <div class="wz-list"></div>
+  </div>
+  <div class="ws-editor" hidden>
+    <div class="ws-kinds"></div>
+    <label>Название<input name="name" type="text" maxlength="64"></label>
+    <div class="ws-mode">
+      <button data-op="point"><i class="fas fa-dot-circle"></i> Источник</button>
+      <button data-op="room"><i class="fas fa-vector-square"></i> Заполнить</button>
+    </div>
+    <label>Граница<select name="boundary"></select></label>
+    <div class="ws-place">
+      <button data-op="place"><i class="fas fa-crosshairs"></i> Указать на карте</button>
+      <p role="status"></p>
+    </div>
+    <div class="wz-range">
+      <label>Высота от<input type="number" step="any" name="min" placeholder="Без границы"></label>
+      <label>До, не включая<input type="number" step="any" name="max" placeholder="Без границы"></label>
+    </div>
+    <label>Радиус<input type="range" min="0.5" max="25" step="0.25" name="radius"><output></output></label>
+    <label>Масштаб<input type="range" min="50" max="200" step="5" name="scale"><output></output></label>
+    <label>Плотность<input type="range" min="10" max="300" step="5" name="density"><output></output></label>
+    <label>Насыщенность<input type="range" min="5" max="100" step="1" name="alpha"><output></output></label>
+    <label>Скорость<input type="range" min="0.1" max="3" step="0.05" name="speed"><output></output></label>
+    <label>Цвет<input name="tint" type="color"></label>
+  </div>
+  <footer hidden><button data-op="cancel">Отмена</button><button data-op="save"><i class="fas fa-check"></i> Сохранить</button></footer>
+</section>

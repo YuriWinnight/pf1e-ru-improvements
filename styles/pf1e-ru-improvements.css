@@ -1030,3 +1030,26 @@
   text-align: left;
   max-width: min(440px, calc(100vw - 120px));
 }
+
+/* Scene configuration: keep navigation and Save visible at smaller heights. */
+.scene-sheet.pf1ru-scene-config {
+  min-width: min(460px, 100vw);
+  min-height: min(270px, 100vh);
+}
+.scene-sheet.pf1ru-scene-config .window-content > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.scene-sheet.pf1ru-scene-config form > .tab.active {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.scene-sheet.pf1ru-scene-config form > :is(nav, button[type="submit"]) {
+  flex: 0 0 auto;
+}
+.scene-sheet.pf1ru-scene-config form > button[type="submit"] {
+  width: calc(100% - 18px);
+}
