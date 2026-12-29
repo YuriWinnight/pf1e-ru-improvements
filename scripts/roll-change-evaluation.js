@@ -18,17 +18,18 @@ export function refreshSubskillModifiers(actor, data) {
   }
 }
 export function orderSkillDependencies(targets, changes) {
+  const available = new Set(targets);
   const dependencies = new Map();
   for (const target of targets) {
     if (!target.includes('.subSkills.')) continue;
     const parent = target.split('.subSkills.')[0];
-    if (targets.includes(parent)) dependencies.set(target, new Set([parent]));
+    if (available.has(parent)) dependencies.set(target, new Set([parent]));
   }
   for (const change of changes) {
-    if (!targets.includes(change.subTarget) || typeof change.formula !== 'string') continue;
+    if (!available.has(change.subTarget) || typeof change.formula !== 'string') continue;
     for (const match of change.formula.matchAll(/@skills\.([\w]+(?:\.subSkills\.[\w]+)?)\.mod\b/g)) {
       const source = `skill.${match[1]}`;
-      if (targets.includes(source) && source !== change.subTarget) {
+      if (available.has(source) && source !== change.subTarget) {
         if (!dependencies.has(change.subTarget)) dependencies.set(change.subTarget, new Set());
         dependencies.get(change.subTarget).add(source);
       }
@@ -51,9 +52,10 @@ Hooks.on('pf1GetRollData', (actor, data) => {
 function trackActorChangePreparation(wrapped, ...args) {
   const depth = preparingRollActors.get(this) ?? 0;
   const ownTargets = Object.getOwnPropertyDescriptor(this, '_skillTargets');
-  const originalTargets = this._skillTargets;
+  const originalTargets = !depth && this._skillTargets;
+  let orderedTargets;
   if (!depth && Array.isArray(originalTargets)) Object.defineProperty(this, '_skillTargets', {
-    configurable: true, get: () => orderSkillDependencies(originalTargets, Array.from(this.changes ?? []))
+    configurable: true, get: () => orderedTargets ??= orderSkillDependencies(originalTargets, Array.from(this.changes ?? []))
   });
   preparingRollActors.set(this, depth + 1);
   try { return wrapped(...args); }
@@ -67,7 +69,22 @@ function trackActorChangePreparation(wrapped, ...args) {
   }
 }
 
+// A chat inline roll is not a PF1 ItemChange expression. Unwrap a single
+// signed expression only during synchronous evaluation, keeping both the
+// source item and its reusable change intact. Never rewrite scripts or tags.
 function evaluateRollChangeWithoutApplying(wrapped, actor, targets = null, options = {}) {
+  const raw = this.data?.formula;
+  const inline = typeof raw === "string" && raw.includes("[[") && this.operator !== "script" &&
+    this.operator !== "function" && /^\s*([+-]?)\s*\[\[([^\[\]]+)\]\]\s*$/.exec(raw);
+  if (!inline || !inline[2].trim() || inline[2].trimStart().startsWith("/")) {
+    return evaluateChange.call(this, wrapped, actor, targets, options);
+  }
+  this.data.formula = inline[1] === "-" ? "-(" + inline[2].trim() + ")" : inline[2].trim();
+  try { return evaluateChange.call(this, wrapped, actor, targets, options); }
+  finally { this.data.formula = raw; }
+}
+
+function evaluateChange(wrapped, actor, targets, options) {
   if (actor && preparingRollActors.has(actor) && typeof this.formula === 'string' && /@skills\.\w+\.subSkills\.\w+\./.test(this.formula)) {
     // ItemPF.getRollData ignores the refresh option supplied by ItemChange.
     // Refresh the actor cache first, after the source skill's Changes ran.
