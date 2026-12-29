@@ -80,11 +80,76 @@ function changeTokenHealth(wrapped, attribute, value, isDelta = false, isBar = t
   return wrapped(attribute, value, isDelta, isBar);
 }
 
+// PF1 stores current HP as max + offset. Foundry 11 removes unchanged raw
+// fields BEFORE PF1._preUpdate, so a return to a stale raw value can be lost
+// after changing classes. Supply the offset with the same write in that case.
+function updateHealth(wrapped, data, options, ...args) {
+  const block=data?.system?.attributes?.hp??data?.["system.attributes.hp"];
+  const value=data?.[VALUE]??block?.value;
+  const hp=this.system?.attributes?.hp;
+  if(!Number.isFinite(value)||!Number.isFinite(hp?.max)||value===hp.value||
+    options?.recursive===false||["offset","base","max"].some(k=>block?.[k]!==undefined||
+      data["system.attributes.hp."+k]!==undefined))return wrapped(data,options,...args);
+  const stale=this._source?.system?.attributes?.hp?.value===value;
+  if(!stale&&this._initialized&&!this.items?.some?.(zeroClass))return wrapped(data,options,...args);
+
+  const update={...data};
+  // Keep the requested value available to preUpdateActor for nonlethal healing
+  // even when Foundry emits only the offset in the diff.
+  const patch={offset:value-hp.max};
+  if(stale&&value>hp.value&&hp.nonlethal>0&&block?.nonlethal===undefined&&data[NONLETHAL]===undefined&&
+     !data["flags."+MODULE+".lastDamageReceipt"]&&!data.flags?.[MODULE]?.lastDamageReceipt&&usesHitPoints(this)){
+    const healing=healingUpdate(this,value-hp.value);
+    patch.nonlethal=healing[NONLETHAL];
+    patch.value=healing[VALUE];
+    patch.offset=patch.value-hp.max;
+  }
+  if(data.system?.attributes?.hp)update.system={...data.system,attributes:{...data.system.attributes,hp:{...block,...patch}}};
+  else if(data["system.attributes.hp"])update["system.attributes.hp"]={...block,...patch};
+  else for(const [k,v] of Object.entries(patch))update["system.attributes.hp."+k]=v;
+  return wrapped(update,options,...args);
+}
+
+const zeroClass=item=>item.type==="class"&&(item.system.level===0||item.system.level==="0");
+// Manual PF1 health adds class HP and the favoured-class value before
+// rounding. A placeholder class can have blank fields. Repair prepared data
+// only, leaving valid manual HP, custom hit dice and the source item intact.
+Hooks.on("pf1PrepareBaseActorData", actor=>{
+  for(const item of actor.items??[]){
+    if(!zeroClass(item))continue;
+    const s=item.system;
+    if(s.level==="0")s.level=0;
+    if(!Number.isFinite(s.hp))s.hp=Number.isFinite(Number(s.hp))?Number(s.hp):0;
+    for(const key of ["hp","skill","alt"]){
+      const bonus=s.fc?.[key]?.value;
+      if(!Number.isFinite(bonus))s.fc={...s.fc,[key]:{...s.fc?.[key],value:Number.isFinite(Number(bonus))?Number(bonus):0}};
+    }
+  }
+});
+
+// LevelUpForm parses this text field with parseFloat on change. Normalize
+// before its handler runs, including the blur caused by switching to Roll.
+Hooks.on("renderLevelUpForm",(app,html)=>{
+  const field=(html?.[0]??html)?.querySelector?.('input[name="health:manualValue"]');
+  if(!field)return;
+  const normalize=()=>{
+    const n=Number(field.value.trim().replace(",","."));
+    field.value=String(Number.isFinite(n)?n:0);
+  };
+  const health=app._sections?.find(s=>s.name==="health");
+  if(health&&!Number.isFinite(health.manualValue)){
+    normalize();
+    health.manualValue=Number(field.value);
+  }
+  field.addEventListener("change",normalize,true);
+});
+
 Hooks.once("setup", () => {
   if (game.system.id !== "pf1") return;
   const ActorPF = pf1.documents.actor.ActorPF;
   const ItemPF=globalThis.CONFIG?.Item?.documentClass;
   if (game.modules.get("lib-wrapper")?.active && globalThis.libWrapper) {
+    libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.prototype.update", updateHealth, "WRAPPER");
     libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.applyDamage", applyHealing, "WRAPPER");
     libWrapper.register(MODULE, "pf1.documents.actor.ActorPF.prototype.modifyTokenAttribute", changeTokenHealth, "MIXED");
     if(ItemPF?._onChatCardAction)libWrapper.register(MODULE,"CONFIG.Item.documentClass._onChatCardAction",healingCard,"WRAPPER");
@@ -93,6 +158,8 @@ Hooks.once("setup", () => {
       const card=ItemPF._onChatCardAction;
       ItemPF._onChatCardAction=function(...args){return healingCard(card.bind(this),...args);};
     }
+    const update=ActorPF.prototype.update;
+    if(update)ActorPF.prototype.update=function(...args){return updateHealth.call(this,update.bind(this),...args);};
     const apply = ActorPF.applyDamage, modify = ActorPF.prototype.modifyTokenAttribute;
     ActorPF.applyDamage = function(...args) { return applyHealing.call(this, apply.bind(this), ...args); };
     ActorPF.prototype.modifyTokenAttribute = function(...args) { return changeTokenHealth.call(this, modify.bind(this), ...args); };

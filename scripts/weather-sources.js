@@ -1,4 +1,4 @@
-import {zones,atHeight,viewerHeight,inside,rooms,roomAt,joinTolerance,wallRange} from "./weather-geometry.js";
+import {zones,atHeight,viewerHeight,inside,roomsAt,roomAt,floorAt,sceneFloors,wallRange} from "./weather-geometry.js";
 import {kinds,sources,sourceKey,footprint,previewSource} from "./local-atmosphere.js";
 
 const MODULE="pf1e-ru-improvements";
@@ -30,8 +30,8 @@ function markerRows(scene){
 }
 
 function floor(scene,z){
-  const level=scene.flags?.levels?.sceneLevels?.find(([a,b])=>Number(a)<=z&&z<Number(b));
-  if(level)return {bottom:Number(level[0]),top:Number(level[1])};
+  const level=floorAt(scene,z);
+  if(level)return {bottom:level.bottom,top:level.top};
   let bottom=null,top=null;
   for(const w of scene.walls){
     for(const n of Object.values(wallRange(w))){
@@ -104,7 +104,10 @@ class SourceManager extends Application{
       if(Object.hasOwn(sliderUnits,k))s[k]=Number(e.target.value);
       else if(k==="tint")s.color=e.target.value;
       else if(k==="name")s.name=e.target.value;
-      else if(k==="min"||k==="max")s[k==="min"?"bottom":"top"]=e.target.value===""?null:Number(e.target.value);
+      else if(k==="min"||k==="max"){
+        this.autoFloor=false;
+        s[k==="min"?"bottom":"top"]=e.target.value===""?null:Number(e.target.value);
+      }
       else return;
       this.preview();
     };
@@ -175,7 +178,13 @@ class SourceManager extends Application{
     const sel=this.field("boundary");
     sel.replaceChildren(new Option("Авто · сначала комната","auto"),new Option("Без границ","free"),
       new Option("Комната · выбрать кликом","walls"));
-    for(const row of zones(this.scene))sel.add(new Option("Весь регион · "+row.name,row.id));
+    const levels=sceneFloors(this.scene);
+    for(const row of zones(this.scene)){
+      const range=levels.find(r=>row.bottom===r.bottom&&row.top===r.top);
+      const suffix=range?" · "+(range.name||range.bottom+" … "+range.top):"";
+      sel.add(new Option("Весь регион · "+row.name+suffix,row.id));
+    }
+    this.autoFloor=!original&&levels.length>0;
     sel.value=s.points?"walls":s.zone||(s.point?"free":"auto");
     if(!sel.value){sel.value="auto";s.zone=null;s.point=null;}
     this.field("name").value=s.name;
@@ -243,7 +252,8 @@ class SourceManager extends Application{
     let drag=false,moving=false,level,found;
     const detect=p=>{
       const z=viewerHeight();
-      if(level!==z){level=z;found=rooms(this.scene.walls,z,joinTolerance(this.scene));}
+      const band=floorAt(this.scene,z),key=band?band.bottom+":"+band.top:z;
+      if(level!==key){level=key;found=roomsAt(this.scene,z,band);}
       return roomAt(this.scene,p,z,this.field("boundary").value==="walls",found);
     };
     on("keydown",e=>{if(e.key==="Escape"&&!this.busy){stop(e);this.index();}});
@@ -264,6 +274,11 @@ class SourceManager extends Application{
       this.hover=null;
       if(s.zone&&!inside(footprint(s,this.scene)?.points??[],...p))return ui.notifications.warn("Выберите точку внутри указанной зоны.");
       if(s.points&&!inside(s.points,...p))return ui.notifications.warn("Выберите точку внутри комнаты или смените границу.");
+      if(this.autoFloor&&!s.zone&&!moving){
+        Object.assign(s,floor(this.scene,viewerHeight()));
+        this.field("min").value=s.bottom??"";
+        this.field("max").value=s.top??"";
+      }
       if(point){
         s.point=p;drag=true;
         e.target.setPointerCapture?.(e.pointerId);

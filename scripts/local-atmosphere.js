@@ -1,4 +1,4 @@
-import {zones,atHeight,viewerHeight,roomAt,inside,joinTolerance,rooms} from "./weather-geometry.js";
+import {zones,atHeight,viewerHeight,roomAt,inside,floorAt,roomsAt} from "./weather-geometry.js";
 
 export const sourceKey="localAtmosphere";
 export const kinds={
@@ -17,15 +17,22 @@ export function sources(scene){
 }
 let roomCache;
 function liveRoom(scene,zone,p){
-  const z=viewerHeight();
-  if(!roomCache||roomCache.scene!==scene||roomCache.z!==z)
-    roomCache={scene,z,faces:rooms(scene.walls,z,joinTolerance(scene)),hits:new Map()};
-  const key=zone.id+":"+p;
-  if(!roomCache.hits.has(key)){
-    const match=roomAt(scene,p,z,true,roomCache.faces,zone);
-    roomCache.hits.set(key,match?.points??null);
+  const height=viewerHeight(),z=atHeight(zone,height)?height:zone.bottom??(zone.top-0.01);
+  const band=floorAt(scene,z),level=band?band.bottom+":"+band.top:z;
+  if(!roomCache||roomCache.scene!==scene)roomCache={scene,levels:new Map()};
+  // Arbitrary heights outside Levels share one replaceable cache slot.
+  const slot=band?level:"custom";
+  let floor=roomCache.levels.get(slot);
+  if(!floor||floor.level!==level){
+    floor={level,faces:roomsAt(scene,z,band),hits:new Map()};
+    roomCache.levels.set(slot,floor);
   }
-  return roomCache.hits.get(key);
+  const key=zone.id+":"+p;
+  if(!floor.hits.has(key)){
+    const match=roomAt(scene,p,z,true,floor.faces,zone);
+    floor.hits.set(key,match?.points??null);
+  }
+  return floor.hits.get(key);
 }
 export function footprint(s,scene){
   if(!s.zone)return s;

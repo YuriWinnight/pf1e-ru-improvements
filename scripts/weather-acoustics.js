@@ -1,6 +1,6 @@
 // Foundry 11.315 has no positional door audio. Use the same listeners as
 // SoundsLayer and the 12-cell radius and low-pass cutoff of Foundry 13.
-import {zones,viewerHeight,atHeight,inside} from "./weather-geometry.js";
+import {zones,viewerHeight,atHeight,inside,wallRange} from "./weather-geometry.js";
 const MODULE = "pf1e-ru-improvements";
 
 function listeners() {
@@ -40,6 +40,59 @@ export function shelterAt(point, masks, invert) {
   return invert ? !covered : covered;
 }
 
+// Cache wall documents, not listener positions. An open interior door is
+// traversable but only an opening on the exterior admits outdoor ambience.
+let wallCache;
+function acousticWalls(scene) {
+  if(wallCache&&wallCache.scene===scene)return wallCache;
+  const openings=[],barriers=[];
+  for(const w of scene?.walls??[]){
+    if(!w.c)continue;
+    const [x,y,a,b]=w.c,dx=a-x,dy=b-y,len=Math.hypot(dx,dy);
+    if(!len)continue;
+    const range=wallRange(w);
+    if(w.door>0&&w.ds===(CONST.WALL_DOOR_STATES?.OPEN??1)){
+      openings.push({x:x+dx/2,y:y+dy/2,nx:-dy/len,ny:dx/len,len,range});
+    }else if(w.sound!==0)barriers.push({x,y,dx,dy,range});
+  }
+  return wallCache={scene,openings,barriers};
+}
+
+function obstructed(p,door,z,barriers){
+  const u=door.x-p.x,v=door.y-p.y;
+  for(const w of barriers){
+    const det=u*w.dy-v*w.dx;
+    if(Math.abs(det)<1e-7)continue;
+    const dx=w.x-p.x,dy=w.y-p.y,t=(dx*w.dy-dy*w.dx)/det;
+    if(t<=0.0001||t>=0.9999)continue;
+    const k=(dx*v-dy*u)/det;
+    if(k>=0&&k<=1&&atHeight(w.range,z))return true;
+  }
+  return false;
+}
+
+function audibleDoors(p,indoors,sharedShelter,walls,size){
+  const hits=[],z=p.elevation??viewerHeight();
+  for(const door of walls.openings){
+    const {x,y,nx,ny,len,range}=door;
+    const dx=p.x-x,dy=p.y-y,dist=Math.hypot(dx,dy);
+    if(dist>=size*8||!atHeight(range,z))continue;
+    const side=dx*nx+dy*ny>=0?1:-1;
+    // Allow a slightly inset hand-drawn roof. Test both sides at listener height.
+    const sample=d=>({x:x+side*nx*d,y:y+side*ny*d,elevation:z});
+    let other;
+    for(const f of [0.05,0.2,0.45]){
+      const inner=sample(f*size),outer=sample(-f*size);
+      if(sharedShelter(p,inner)&&!sharedShelter(p,outer)){other=outer;break;}
+    }
+    if(!other||obstructed(p,door,z,walls.barriers))continue;
+    const facing=Math.min(1,(Math.abs(dx*nx+dy*ny)+len/2)/Math.max(1,dist));
+    const falloff=0.5+0.5*Math.cos(Math.PI*dist/(8*size));
+    hits.push({door,side,neighbor:indoors(other)?other:null,amount:falloff*(0.35+0.65*facing)});
+  }
+  return hits;
+}
+
 function acousticScene() {
   const drawings = canvas.drawings?.placeables ?? [];
   const masks = drawings.filter(d => d.document?.flags?.fxmaster?.masking && d.document.shape);
@@ -50,11 +103,28 @@ function acousticScene() {
   const points = listeners();
   const sharedShelter = (listener, source) => {
     if (rooms.some(r=>coveredBy(r,listener)&&coveredBy(r,{x:source.x,y:source.y,
-      elevation:source.flags?.levels?.rangeBottom??listener.elevation}))) return true;
+      elevation:source.flags?.levels?.rangeBottom??source.elevation??listener.elevation}))) return true;
     return invert ? shelterAt(listener,masks,true)&&shelterAt(source,masks,true)
       : masks.some(d => contains(d, listener) && contains(d, source));
   };
-  return { points, sharedShelter, covered: points.length > 0 && points.every(indoors) };
+  const covered=points.length>0&&points.every(indoors);
+  const walls=acousticWalls(canvas.scene);
+  const doors=covered?points.map(p=>audibleDoors(p,indoors,sharedShelter,walls,canvas.dimensions.size)):[];
+  let weather=covered?0:1;
+  for(const hits of doors)for(const h of hits)if(!h.neighbor)weather=Math.max(weather,h.amount);
+  const transmission=(i,source)=>{
+    const p=points[i];
+    if(!covered||sharedShelter(p,source))return 1;
+    let best=0;
+    for(const {door,side,neighbor,amount} of doors[i]){
+      if(amount<=best||(neighbor&&!sharedShelter(neighbor,source)))continue;
+      const {x,y,nx,ny}=door;
+      if(((source.x-x)*nx+(source.y-y)*ny)*side>0)continue;
+      if(!obstructed(source,door,p.elevation??viewerHeight(),walls.barriers))best=amount;
+    }
+    return best;
+  };
+  return { points, transmission, covered, weather };
 }
 
 const routes = new WeakMap();
@@ -105,30 +175,31 @@ export function setAcoustics(sound, cutoff = 0, volume = 1) {
   }
 }
 
-export function weatherAcoustics(sound, covered = acousticScene().covered) {
-  setAcoustics(sound, covered ? 850 : 0, covered ? 0.32 : 1);
+function outsideMix(sound,amount,base){
+  const cutoff=amount>=1?0:850*Math.pow(22,amount);
+  setAcoustics(sound,cutoff,base+(1-base)*amount);
+}
+export function weatherAcoustics(sound, amount = acousticScene().weather) {
+  outsideMix(sound,amount,0.32);
 }
 
 function refreshAcoustics(weatherSounds) {
-  const { points, sharedShelter, covered } = acousticScene();
-  for (const sound of weatherSounds()) weatherAcoustics(sound, covered);
+  const { points, transmission, covered, weather } = acousticScene();
+  for (const sound of weatherSounds()) weatherAcoustics(sound, weather);
   // V11 shares one Sound between ambient sources using the same path.
   // Leave the clearest audible copy alone if it is in the room.
   const sources = new Map();
   for (const obj of canvas.sounds?.placeables ?? []) {
     const sound = obj.sound;
     if (!sound?.playing) continue;
-    if (!sources.has(sound)) sources.set(sound, false);
+    if (!sources.has(sound)) sources.set(sound, covered?0:1);
     if (!covered || !obj.isAudible || !obj.source?.active) continue;
-    for (const p of points) {
+    for (const [i,p] of points.entries()) {
       if (!obj.source.shape?.contains(p.x, p.y)) continue;
-      if (sharedShelter(p, obj.document)) sources.set(sound, true);
+      sources.set(sound,Math.max(sources.get(sound),transmission(i,obj.document)));
     }
   }
-  for (const [sound, inside] of sources) {
-    const muted = covered && !inside;
-    setAcoustics(sound, muted ? 850 : 0, muted ? 0.35 : 1);
-  }
+  for (const [sound,amount] of sources)outsideMix(sound,amount,0.35);
 }
 
 export function doorMix(origin, points, size, blocked) {
@@ -201,13 +272,18 @@ export function registerAcoustics(weatherSounds) {
   });
   for (const event of ["canvasReady","controlToken","updateToken","createToken","deleteToken",
     "createDrawing","updateDrawing","deleteDrawing","updateScene","levelsUiChangeLevel","levelsPerspectiveChanged","closeLevelsUI","renderLevelsUI"]) Hooks.on(event, refresh);
+  for(const event of ["createWall","updateWall","deleteWall"])Hooks.on(event,()=>{
+    wallCache=null;
+    refresh();
+  });
   Hooks.on("refreshToken", (token, flags) => {
     if (flags?.refreshPosition && (token.controlled || (!game.user.isGM && token.actor?.isOwner))) refresh();
   });
   Hooks.on("canvasTearDown", () => {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
-    for (const sound of weatherSounds()) weatherAcoustics(sound, false);
+    wallCache=null;
+    for (const sound of weatherSounds()) weatherAcoustics(sound, 1);
   });
 }
 

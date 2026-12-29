@@ -1,4 +1,4 @@
-import {zones,atHeight,viewerHeight,wallRange,rooms,inside,signature,validPolygon,normalizeZone,joinTolerance,attachPoint,sections} from "./weather-geometry.js";
+import {zones,atHeight,viewerHeight,wallRange,roomsAt,sceneFloors,floorAt,inside,signature,validPolygon,normalizeZone,joinTolerance,attachPoint,sections} from "./weather-geometry.js";
 import {openSources,leaveSources} from "./weather-sources.js";
 import {sources,sourceKey} from "./local-atmosphere.js";
 const MODULE="pf1e-ru-improvements",KEY="weatherZones";
@@ -8,6 +8,8 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const scale=()=>canvas.stage.scale.x||1;
 const color=z=>/^#[a-f0-9]{6}$/i.test(z.color)?z.color:palette[0];
 const label=z=>z.bottom==null&&z.top==null?"Все высоты":(z.bottom??"−∞")+" … "+(z.top??"+∞");
+const sameBand=(a,b)=>a.bottom===b.bottom&&a.top===b.top;
+const bandLabel=r=>(r.name?r.name+" · ":"")+label(r);
 const active=()=>game.user.isGM&&canvas.ready&&canvas.drawings?.active;
 let panel,mask,overlay,frame;
 function drop(g){
@@ -36,6 +38,7 @@ function drawEditor(){
     canvas.drawings.addChild(overlay);
   }
   const g=overlay.clear(),k=1/scale(),draft=panel?.draft;
+  const height=panel?.previewHeight()??viewerHeight();
   const polygon=(zone,selected=false)=>{
     if(!zone.points.length)return;
     const c=parseInt(color(zone).slice(1),16);
@@ -45,10 +48,10 @@ function drawEditor(){
     for(const [a,b] of zone.dividers??[])g.moveTo(...a).lineTo(...b);
   };
   for(const z of zones(canvas.scene)){
-    if(z.id===draft?.id||z.enabled===false||!atHeight(z,viewerHeight()))continue;
+    if(z.id===draft?.id||z.enabled===false||!atHeight(z,height))continue;
     polygon(z,z.id===panel?.highlight);
   }
-  for(const z of panel?.candidates??[])if(z.checked||z.id===panel.highlight)
+  for(const z of panel?.candidates??[])if((z.checked||z.id===panel.highlight)&&(!panel.multi||atHeight(z,height)))
     polygon(z.id===panel.highlight?{...z,color:"#ffd14a"}:z,true);
   if(panel?.mode==="pick"&&panel.hoverRoom)polygon({color:"#ffd14a",points:panel.hoverRoom},true);
   if(!draft)return;
@@ -76,14 +79,8 @@ function heights(scene){
     if(bottom!=null)values.add(bottom);
     if(top!=null)values.add(top);
   }
-  const levels=scene.flags?.levels?.sceneLevels??[];
-  for(const [b,t,name] of levels){
-    if(!Number.isFinite(Number(b))||!Number.isFinite(Number(t))||Number(t)<=Number(b))continue;
-    out.push({bottom:Number(b),top:Number(t),name});
-  }
   const bounds=[...values].sort((a,b)=>a-b);
   for(const [i,bottom] of bounds.entries()){
-    if(out.some(z=>atHeight(z,bottom)))continue;
     if(!scene.walls.some(w=>atHeight(wallRange(w),bottom)&&wallRange(w).bottom!=null))continue;
     out.push({bottom,top:bounds[i+1]??null});
   }
@@ -113,17 +110,7 @@ export class ZoneManager extends Application{
     super.activateListeners(html);
     this.root=(html[0]??html).querySelector(".wz-panel")??html[0]??html;
     this.scene=canvas.scene;
-    this.ranges=heights(this.scene);
-    const floor=this.field("floor");
-    floor.add(new Option("Все высоты","all"));
-    const z=viewerHeight();
-    for(const [i,r] of this.ranges.entries()){
-      floor.add(new Option((r.name?r.name+" · ":"")+label(r),String(i),false,atHeight(r,z)));
-    }
-    floor.add(new Option("Ввести вручную","manual"));
-    floor.onchange=()=>{this.$(".wz-setup .wz-range").hidden=floor.value!=="manual";};
-    this.field("bottom").value=z;
-    this.field("top").value=z+10;
+    this.syncFloor(true);
     this.root.onclick=e=>{
       const button=e.target.closest("[data-do]");
       if(!button||this.busy)return;
@@ -137,6 +124,40 @@ export class ZoneManager extends Application{
     };
     this.field("color").oninput=e=>{if(this.draft){this.draft.color=e.target.value;drawEditor();}};
     this.reset();
+  }
+  syncFloor(rebuild=false,force=false){
+    if(!this.root||canvas.scene!==this.scene)return;
+    const floor=this.field("floor"),z=viewerHeight();
+    if(rebuild){
+      this.levels=sceneFloors(this.scene);
+      this.ranges=this.levels.length?this.levels:heights(this.scene);
+      floor.replaceChildren(new Option("Все высоты","all"));
+      for(const [i,r] of this.ranges.entries())floor.add(new Option(bandLabel(r),String(i)));
+      floor.add(new Option("Ввести вручную","manual"));
+      floor.onchange=()=>{
+        this.$(".wz-setup .wz-range").hidden=floor.value!=="manual";
+        drawEditor();
+      };
+      this.$('[data-do="detect-levels"]').hidden=this.levels.length<2;
+      this.field("bottom").value=z;
+      this.field("top").value=z+10;
+    }
+    const current=this.levels.length?floorAt(this.scene,z,this.levels):this.ranges.find(r=>atHeight(r,z));
+    if(!rebuild&&(!this.levels.length||(!force&&this.current===current)))return;
+    this.current=current;
+    floor.value=current?String(this.ranges.indexOf(current)):"all";
+    this.$(".wz-setup .wz-range").hidden=true;
+    if(this.mode==="pick"){
+      this.hoverRoom=null;
+      this.rooms=this.detect();
+      if(!this.rooms.length)this.reset();
+    }
+  }
+  previewHeight(){
+    if(!this.root||!this.levels.length)return;
+    const hovered=this.highlight&&[...this.candidates,...zones(this.scene)].find(row=>row.id===this.highlight);
+    const shown=hovered||this.draft||(!this.multi&&this.candidates[0])||this.ranges[this.field("floor").value];
+    return shown?.bottom??viewerHeight();
   }
   range(a="bottom",b="top"){
     if(a==="bottom"){
@@ -162,14 +183,15 @@ export class ZoneManager extends Application{
       const check=candidates?'<input type="checkbox" aria-label="Добавить" data-pick="'+i+'" '+(z.checked?'checked':'')+'>':'';
       const actions=tool("locate","crosshairs","Показать на карте")+(this.mode?"":tool("animate","wind","Добавить анимацию в зону")+tool("toggle",muted?"eye-slash":"eye",muted?"Включить":"Отключить")+
         tool("edit","pen","Изменить зону")+tool("delete","trash","Удалить зону"));
-      return '<div class="wz-row" data-id="'+escape(z.id)+'" style="--zone:'+color(z)+'">'+check+'<div><b>'+escape(z.name)+'</b><small>'+escape(label(z))+(muted?' · отключена':'')+'</small></div>'+actions+'</div>';
+      return '<div class="wz-row" data-id="'+escape(z.id)+'" style="--zone:'+color(z)+'">'+check+'<div><b>'+escape(z.name)+'</b><small>'+escape(bandLabel(this.levels.find(f=>sameBand(f,z))??{bottom:z.bottom,top:z.top}))+(muted?' · отключена':'')+'</small></div>'+actions+'</div>';
     }).join("")||'<p class="wz-empty">На этой сцене пока нет зон.</p>';
     for(const row of this.root.querySelectorAll(".wz-row")){
       row.onmouseenter=()=>{this.highlight=row.dataset.id;drawEditor();};
       row.onmouseleave=()=>{this.highlight=null;drawEditor();};
     }
   }
-  reset(mode="",draft=null,candidates=[]){
+  reset(mode="",draft=null,candidates=[],multi=false){
+    this.multi=multi;
     this.events?.abort();
     this.mode=mode;this.draft=draft;this.candidates=candidates;
     this.dividing=false;this.first=null;
@@ -183,6 +205,7 @@ export class ZoneManager extends Application{
     const note=this.$(".wz-note");
     note.hidden=!mode;
     note.textContent=({pick:"Щёлкните внутри комнаты. Esc отменяет выбор.",detect:"Отметьте нужные комнаты и нажмите «Сохранить».",draw:"ЛКМ добавляет точки. Нажмите на первую точку, чтобы замкнуть контур.",edit:"Изменения вступят в силу после сохранения."})[mode]??"";
+    if(multi)note.textContent="Комнаты сгруппированы по этажам. Наведите на строку для просмотра контура и отметьте нужные комнаты.";
     if(draft){
       this.field("zoneName").value=draft.name;
       this.field("min").value=draft.bottom??"";
@@ -192,15 +215,18 @@ export class ZoneManager extends Application{
     if(mode)this.listen();
     this.list();drawEditor();
   }
-  build(points,offset=0){
+  build(points,offset=0,{bottom,top}=this.range()){
     const n=zones(this.scene).length+offset;
     return {id:foundry.utils.randomID(),name:"Укрытие "+(n+1),color:palette[n%palette.length],
-      enabled:true,...this.range(),points};
+      enabled:true,bottom,top,points};
   }
-  detect(){
-    const range=this.range(),z=range.bottom??(range.top!=null?range.top-0.01:viewerHeight());
-    const existing=new Set(zones(this.scene).filter(row=>atHeight(row,z)).map(row=>signature(row.points)));
-    return rooms(this.scene.walls,z,joinTolerance(this.scene)).filter(p=>!existing.has(signature(p)));
+  detect(range=this.range()){
+    const z=range.bottom??(range.top!=null?range.top-0.01:viewerHeight());
+    const floor=this.levels.find(f=>sameBand(f,range));
+    const existing=new Set(zones(this.scene).filter(row=>floor?sameBand(row,range):atHeight(row,z)).map(row=>signature(row.points)));
+    const found=roomsAt(this.scene,z,floor??null);
+    this.already=found.length>0;
+    return found.filter(p=>!existing.has(signature(p)));
   }
   remember(){
     this.undo.push({points:this.draft.points.slice(),dividers:this.draft.dividers??[]});
@@ -231,9 +257,31 @@ export class ZoneManager extends Application{
         const x=zone.points.map(p=>p[0]),y=zone.points.map(p=>p[1]);
         return canvas.animatePan({x:(Math.min(...x)+Math.max(...x))/2,y:(Math.min(...y)+Math.max(...y))/2});
       }
+      case "detect-levels":{
+        const candidates=[],covered=new Map();
+        const remember=(points,range)=>{
+          const key=signature(points);
+          if(!covered.has(key))covered.set(key,[]);
+          covered.get(key).push(range);
+        };
+        for(const row of list)if(this.levels.some(f=>sameBand(f,row)))remember(row.points,row);
+        let found=false;
+        for(const floor of this.levels){
+          for(const points of this.detect(floor)){
+            const key=signature(points);
+            // Decorative Levels bands (e.g. shadows) may sit inside a floor.
+            if(covered.get(key)?.some(r=>r.bottom<=floor.bottom&&r.top>=floor.top))continue;
+            remember(points,floor);
+            candidates.push({...this.build(points,candidates.length,floor),checked:true});
+          }
+          found ||= this.already;
+        }
+        if(!candidates.length)throw Error(found?"Все найденные комнаты уже добавлены.":"На этажах Levels не найдено замкнутых комнат. Проверьте стыки и высоты стен.");
+        return this.reset("detect",null,candidates,true);
+      }
       case "detect":case "pick":{
         const detected=this.detect();
-        if(!detected.length)throw Error("Новых замкнутых комнат на этой высоте нет. Проверьте стыки стен или нарисуйте контур.");
+        if(!detected.length)throw Error(this.already?"Все найденные комнаты на этой высоте уже добавлены.":"Замкнутых комнат на этой высоте нет. Проверьте стыки и высоты стен.");
         if(type==="pick"){this.rooms=detected;return this.reset("pick");}
         return this.reset("detect",null,detected.map((p,i)=>({...this.build(p,i),checked:true})));
       }
@@ -391,8 +439,20 @@ Hooks.on("getSceneControlButtons",controls=>{
 Hooks.on("activateDrawingsLayer",drawEditor);
 Hooks.on("deactivateDrawingsLayer",()=>{panel?.close();overlay=drop(overlay);});
 Hooks.on("canvasPan",()=>{if(active())drawEditor();});
-for(const event of ["canvasReady","updateScene","controlToken","levelsUiChangeLevel","levelsPerspectiveChanged","closeLevelsUI","renderLevelsUI"])Hooks.on(event,update);
-Hooks.on("updateToken",(_doc,change)=>{if("elevation" in change)update();});
+function syncView(){
+  panel?.syncFloor();
+  update();
+}
+Hooks.on("levelsUiChangeLevel",()=>{
+  panel?.syncFloor(false,true);
+  update();
+});
+for(const event of ["canvasReady","controlToken","levelsPerspectiveChanged","closeLevelsUI","renderLevelsUI"])Hooks.on(event,syncView);
+Hooks.on("updateScene",(scene,changes)=>{
+  if(scene===canvas.scene&&changes?.flags?.levels)panel?.syncFloor(true);
+  update();
+});
+Hooks.on("updateToken",(_doc,change)=>{if("elevation" in change)syncView();});
 Hooks.on("canvasTearDown",()=>{
   panel?.close();
   mask=drop(mask);overlay=drop(overlay);

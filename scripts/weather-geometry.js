@@ -10,12 +10,38 @@ export function wallRange(wall) {
   const h = wall.flags?.["wall-height"], levels = wall.flags?.levels;
   return {bottom:limit(h?.bottom ?? levels?.rangeBottom,null),top:limit(h?.top ?? levels?.rangeTop,null)};
 }
+// Levels 4 saves [bottom, top, name] as strings and may list floors
+// from the roof down. Identical height bands share one set of walls.
+export function sceneFloors(scene){
+  const rows=scene?.flags?.levels?.sceneLevels;
+  if(!Array.isArray(rows))return [];
+  const bands=new Map();
+  for(const row of rows){
+    if(!Array.isArray(row))continue;
+    const bottom=limit(row[0],null),top=limit(row[1],null);
+    if(bottom==null||top==null||top<=bottom)continue;
+    const key=bottom+":"+top;
+    if(!bands.has(key))bands.set(key,{bottom,top,name:String(row[2]??"")});
+  }
+  return [...bands.values()].sort((a,b)=>a.bottom-b.bottom||b.top-a.top);
+}
+function uiFloor(scene,floors){
+  const ui=globalThis.CONFIG?.Levels?.UI;
+  if(!ui?.rangeEnabled||globalThis.canvas?.scene!==scene)return;
+  return floors.find(f=>f.bottom===limit(ui.range?.[0],null)&&f.top===limit(ui.range?.[1],null));
+}
+export function floorAt(scene,z,floors=sceneFloors(scene)){
+  const selected=uiFloor(scene,floors);
+  if(selected&&atHeight(selected,z))return selected;
+  return floors.find(f=>atHeight(f,z));
+}
 export function viewerHeight() {
   const levels = globalThis.CONFIG?.Levels;
   const token = canvas.tokens?.controlled?.[0];
-  const ui = levels?.UI;
+  const selected=uiFloor(canvas.scene,sceneFloors(canvas.scene));
+  if(selected&&game.user.isGM&&canvas.drawings?.active)return selected.bottom;
   return limit(token?.document?.elevation ??
-    (ui?.rangeEnabled ? ui.range?.[0] : levels?.currentToken?.document?.elevation) ??
+    (selected?.bottom ?? levels?.currentToken?.document?.elevation) ??
     (!game.user.isGM ? canvas.tokens?.placeables?.find(t=>t.isVisible && t.actor?.isOwner)?.document?.elevation : null),
     limit(canvas.scene?.flags?.levels?.backgroundElevation,0));
 }
@@ -69,6 +95,19 @@ export function signature(points){
     return Math.abs(cross(x-a,y-b,c-x,d-y))>EPS;
   });
   return corners.map(String).sort().join(";");
+}
+
+// A wall or lintel may start slightly above the floor. Use the actual
+// vertical overlap, excluding walls which only touch the adjacent storey.
+export function roomsAt(scene,z,floor=floorAt(scene,z)){
+  if(!floor)return rooms(scene.walls,z,joinTolerance(scene));
+  const walls=[];
+  for(const wall of scene.walls){
+    const {bottom,top}=wallRange(wall);
+    if(Math.max(bottom??-Infinity,floor.bottom)<Math.min(top??Infinity,floor.top))
+      walls.push({c:wall.c});
+  }
+  return rooms(walls,floor.bottom,joinTolerance(scene));
 }
 
 // Split crossings, T junctions and collinear walls first. Traverse each
@@ -191,7 +230,7 @@ export function normalizeZone(input){
 export function roomAt(scene,p,z,strict=false,detected=null,region=null){
   const zone=region??zones(scene).filter(r=>r.enabled!==false&&atHeight(r,z)&&inside(r.points,...p))
     .sort((a,b)=>Math.abs(area(a.points))-Math.abs(area(b.points)))[0];
-  const walls=detected??rooms(scene.walls,z,joinTolerance(scene));
+  const walls=detected??roomsAt(scene,z);
   const room=walls.find(r=>inside(r,...p));
   if(!zone)return room?{points:room}:null;
   const lines=[...perimeter(zone.points),...(zone.dividers??[])];
