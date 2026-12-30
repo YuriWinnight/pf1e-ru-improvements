@@ -1,6 +1,7 @@
 // A user's journal is a private subscription list and offline recovery copy.
 // The shared pack itself lives in Data and can be updated by its author alone.
-import {available,uploadCollection,serverCollection,collectionPath} from "./mail-sticker-store.js";
+import {withMediaBudget} from "./mail-media.js";
+import {stickerData,expandSticker,keepReference,available,uploadCollection,serverCollection,collectionPath} from "./mail-sticker-store.js";
 import {localStickers,encodeFile,unpack,sharedSet} from "./mail-files.js";
 const M="pf1e-ru-improvements",flag=(doc,key)=>doc?.getFlag(M,key);
 const random=()=>foundry.utils.randomID();
@@ -44,23 +45,23 @@ async function personalVault(){
   return provisioning;
 }
 async function insert(j,file){
-  const created=await j.createEmbeddedDocuments("JournalEntryPage",[{
+  const created=await withMediaBudget([file],()=>j.createEmbeddedDocuments("JournalEntryPage",[{
     type:"text",name:"Стикер",flags:{[M]:{stickerFile:file}}
-  }],{renderSheet:false});
+  }],{renderSheet:false}));
   if(!created?.length)throw Error("Не удалось записать стикер в мир.");
 }
 // Cloud-backed sets use a private bookmark, not another copy of the media.
 const cache=new Map();
-function recoverFromThread(pack){
+async function recoverFromThread(pack){
   for(const journal of game.journal){
     if(!flag(journal,"conversation")?.includes(game.user.id))continue;
     for(const page of journal.pages){
       const letter=flag(page,"letter"),a=letter?.attachment;
       if(!a?.sticker||a.setOwner!==pack.owner||a.setKey!==pack.key||a.setId!==pack.id)continue;
-      const copy=sharedSet({...letter,page});
+      const copy=await sharedSet({...letter,page});
       if(!copy||copy.owner!==pack.owner||copy.key!==pack.key)continue;
       try{
-        const images=copy.stickers.map(s=>new File([unpack(s)],s.name,{type:s.type}));
+        const images=copy.stickers.map(s=>keepReference(new File([unpack(s)],s.name,{type:s.type}),s));
         return {...pack,images,uids:copy.stickers.map(s=>s.uid)};
       }catch(error){console.warn(M,"Восстановление набора",error);}
     }
@@ -72,7 +73,8 @@ async function read(j,refreshRemote=false){
     const images=[],uids=[];
     for(const file of items){
       if(!belongs(file,pack)||uids.includes(file.uid))continue;
-      images.push(new File([unpack(file)],file.name,{type:file.type}));
+      const source=await expandSticker(file);
+      images.push(keepReference(new File([unpack(source)],file.name,{type:file.type}),source));
       uids.push(file.uid);
     }
     const last=uids.at(-1);
@@ -87,7 +89,7 @@ async function read(j,refreshRemote=false){
         }catch(error){console.warn(M,error);}
       }
       if(!stored&&!images.length){
-        stored=recoverFromThread(pack);
+        stored=await recoverFromThread(pack);
         if(stored)cache.set(path,stored);
       }
       if(stored)value={...pack,...stored,remoteId:stored.id};
@@ -136,7 +138,7 @@ async function write(j,packs){
       for(const [index,image] of pack.images.entries()){
         const uid=uids[index];
         if(!present.some(f=>same(f,meta)&&f.uid===uid)){
-          await insert(j,{owner,key,uid,order:++order,name:image.name,type:image.type,data:await encodeFile(image)});
+          await insert(j,{owner,key,uid,order:++order,name:image.name,type:image.type,data:await stickerData(image,encodeFile)});
         }
       }
     }

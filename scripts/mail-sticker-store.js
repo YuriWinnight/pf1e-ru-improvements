@@ -8,7 +8,7 @@ const hash=s=>nacl.hash(utf8.encode(s));
 const valid=id=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(id);
 const route=file=>foundry.utils.getRoute?.(folder+"/"+file)??folder+"/"+file;
 export const available=()=>typeof globalThis.FilePicker?.upload==="function";
-const canWrite=()=>available()&&game.user.can("FILES_UPLOAD");
+const canWrite=()=>available()&&game.user.can?.("FILES_UPLOAD");
 let directory;
 async function ensureDirectory(){
   if(!directory)directory=(async()=>{
@@ -60,8 +60,12 @@ export async function uploadCollection(pack){
   for(const [i,image] of pack.images.entries()){
     const uid=pack.uids[i];
     if(!valid(uid))throw Error("Неверный номер стикера.");
-    if(!pack.uploaded?.includes(uid))await put(fileName(path,uid),new Uint8Array(await image.arrayBuffer()),secret);
-    entries.push({uid,type:image.type,name:image.name});
+    // Every new upload has an independent reference. The encrypted index,
+    // a forwarded sticker and a conversation backup can share the same bytes.
+    const ref=references.get(image)??await archiveSticker(base64(new Uint8Array(await image.arrayBuffer())));
+    if(!isReference(ref))throw Error("Файл набора не сохранён.");
+    references.set(image,ref);
+    entries.push({uid,type:image.type,name:image.name,ref});
   }
   // Publish last so that nobody sees a partially uploaded revision.
   const index={version:1,id:pack.id,name:pack.name,entries};
@@ -82,9 +86,12 @@ export async function serverCollection(link,local){
     const cached=local?.uids?.indexOf(entry.uid)??-1;
     let image=local?.images[cached];
     if(!image){
-      const content=await get(fileName(path,entry.uid),secret);
+      const content=entry.ref
+        ?unbase64((await expandSticker({data:entry.ref})).data)
+        :await get(fileName(path,entry.uid),secret);
       if(!content?.length||content.length>71*1024*1024)throw Error("Файл стикера недоступен.");
       image=new File([content],String(entry.name||"Стикер").slice(0,128),{type:entry.type});
+      if(isReference(entry.ref))references.set(image,entry.ref);
     }
     images.push(image);uids.push(entry.uid);
   }
@@ -92,3 +99,58 @@ export async function serverCollection(link,local){
 }
 export function collectionPath(pack){return locationFor(pack).path;}
 
+
+// Encrypted, immutable sticker copies. Only a short capability goes in the page.
+// The Windows recovery tool writes this same format. Never accept arbitrary URLs.
+const refPattern=/^pf1ref1:([a-f0-9]{32}):([a-f0-9]{64})$/;
+const toBytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
+const mediaRef=Symbol();
+// The same file can appear in the letter, its collection and a forwarded copy.
+// Cache only authenticated references, never the plaintext of past conversations.
+const blobs=new Map();
+const fingerprint=bytes=>hex(nacl.hash(bytes));
+function remember(key,ref){
+  if(blobs.size>=2048)blobs.delete(blobs.keys().next().value);
+  blobs.set(key,ref);
+}
+const references=new WeakMap(),loads=new Map();
+export function isReference(value){return typeof value==="string"&&value.startsWith("pf1ref1:");}
+export async function expandSticker(file){
+  if(!isReference(file?.data))return file;
+  const ref=file.data,match=refPattern.exec(ref);
+  if(!match)throw Error("Некорректная ссылка на файл.");
+  if(!loads.has(ref)){
+    const task=get("media-"+match[1]+".json",toBytes(match[2])).then(bytes=>{
+      if(!bytes?.length||bytes.length>71*1024*1024)throw Error("Не найден файл мессенджера в Data/pf1ru-stickers.");
+      remember(fingerprint(bytes),ref);
+      return base64(bytes);
+    }).finally(()=>loads.delete(ref));
+    loads.set(ref,task);
+  }
+  return {...file,data:await loads.get(ref),[mediaRef]:ref};
+}
+export function keepReference(image,entry){
+  if(isReference(entry?.[mediaRef]))references.set(image,entry[mediaRef]);
+  return image;
+}
+export async function archiveSticker(data){
+  if(isReference(data)||!canWrite())return data;
+  await ensureDirectory();
+  const bytes=unbase64(data),key=fingerprint(bytes);
+  if(blobs.has(key))return blobs.get(key);
+  const id=hex(nacl.randomBytes(16)),secret=nacl.randomBytes(32);
+  const ref="pf1ref1:"+id+":"+hex(secret);
+  await put("media-"+id+".json",bytes,secret);
+  if((await expandSticker({data:ref})).data!==data)throw Error("Не удалось проверить сохранённый файл.");
+  remember(key,ref);
+  return ref;
+}
+export async function stickerData(image,encode){
+  if(references.has(image))return references.get(image);
+  const data=await encode(image);
+  try{
+    const result=await archiveSticker(data);
+    if(isReference(result))references.set(image,result);
+    return result;
+  }catch{ return data; }
+}

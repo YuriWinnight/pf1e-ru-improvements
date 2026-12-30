@@ -1,4 +1,5 @@
 import {rollBlock} from "./mail-dice.js";
+import {expandSticker,isReference} from "./mail-sticker-store.js";
 import { category, unpack, cachePreview } from "./mail-files.js";
 export const tones = { soft:"Мягкий колокольчик", drop:"Капля", wood:"Деревянный щелчок", sao:"SAO · кристалл", native:"Сигнал Foundry" };
 import {emojis,picture,illustrate,emojiButtons} from "./mail-emoji.js";
@@ -40,6 +41,59 @@ export function clearMedia() { for (const key of mediaCache.keys()) releaseMedia
 export function attachmentBlob(row) {
   return mediaCache.get(row.key)?.blob ?? unpack(row.attachment);
 }
+export async function fetchBlob(row){
+  return mediaCache.get(row.key)?.blob ?? unpack(await expandSticker(row.attachment));
+}
+// Load only visible messages and the next screen. Leave the journal untouched.
+const loading=[];
+let inFlight=0;
+function pump(){
+  while(loading.length&&inFlight<3){
+    const node=loading.shift();
+    if(!node.isConnected)continue;
+    inFlight++;
+    loadMedia(node).finally(()=>{inFlight--;pump();});
+  }
+}
+async function loadMedia(node){
+  const row=node._row;
+  try{
+    const blob=await fetchBlob(row);
+    if(!node.isConnected)return;
+    const history=node.closest("ol");
+    const bottom=history&&history.scrollHeight-history.scrollTop-history.clientHeight<4;
+    if(!mediaCache.has(row.key))mediaCache.set(row.key,{blob,url:URL.createObjectURL(blob)});
+    const container=node.parentElement;
+    node.outerHTML=media(row);
+    if(bottom){
+      history.scrollTop=history.scrollHeight;
+      const pos=history.scrollTop;
+      container.querySelector("img[loading]")?.addEventListener("load",()=>{
+        if(Math.abs(history.scrollTop-pos)<4)history.scrollTop=history.scrollHeight;
+      },{once:true});
+    }
+  }catch{
+    node.textContent="Повторить загрузку";
+    node.disabled=false;
+  }
+}
+export function attachMedia(li,row){
+  const node=li.querySelector("[data-load-media]");
+  if(!node)return;
+  node._row=row;
+  const start=()=>{
+    li._mediaObserver?.disconnect();
+    node.disabled=true;
+    node.textContent="Загрузка…";
+    loading.push(node);pump();
+  };
+  node.onclick=start;
+  if(!globalThis.IntersectionObserver)return start();
+  li._mediaObserver=new IntersectionObserver(entries=>{
+    if(entries.some(entry=>entry.isIntersecting))start();
+  },{root:li.closest("ol"),rootMargin:"450px"});
+  li._mediaObserver.observe(node);
+}
 export function voiceTime(seconds){
   const total=Number.isFinite(seconds)?Math.max(0,Math.floor(seconds)):0;
   return Math.floor(total/60)+":"+String(total%60).padStart(2,"0");
@@ -48,6 +102,8 @@ function media(row) {
   const file=row.attachment;
   if (!file) return "";
   if (row.pending || !file.data) return '<small>'+esc(file.name)+'</small>';
+  if(isReference(file.data)&&!mediaCache.has(row.key))
+    return '<button type="button" data-load-media>'+esc(file.name||"Загрузить")+'</button>';
   if (!mediaCache.has(row.key)) {
     try {
       const blob=unpack(file);

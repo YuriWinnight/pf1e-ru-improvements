@@ -1,4 +1,4 @@
-import {serverCollection} from "./mail-sticker-store.js";
+import {expandSticker,keepReference,serverCollection} from "./mail-sticker-store.js";
 import {checkSubscriptions} from "./mail-library.js";
 import {esc} from "./mail-ui.js";
 import {stickerLibrary,encodeFile,unpack,category,sharedSet,checkFileSize} from "./mail-files.js";
@@ -26,9 +26,10 @@ async function decodeStickers(stickers){
   const images=[];
   for(const entry of stickers){
     if(!entry||category(entry)!=="image"||typeof entry.data!=="string")throw Error("В коллекции есть неподдерживаемый файл.");
-    const image=new File([unpack(entry)],label(entry.name)||"Стикер",{type:entry.type});
+    const source=await expandSticker(entry);
+    const image=new File([unpack(source)],label(entry.name)||"Стикер",{type:entry.type});
     await validate(image);
-    images.push(image);
+    images.push(keepReference(image,source));
   }
   return images;
 }
@@ -41,7 +42,7 @@ async function exportPack(pack){
 }
 
 async function snapshot(row){
-  const part=sharedSet(row);
+  const part=await sharedSet(row);
   if(!part)return;
   return {id:part.id,key:part.key,owner:part.owner,name:label(part.name),
     uids:part.stickers.map(s=>s.uid),images:await decodeStickers(part.stickers)};
@@ -96,7 +97,7 @@ export async function forwardedSet(row,forSend=false){
   for(const local of await stickerLibrary()){
     if(!local.shared&&local.owner===game.user.id)continue;
     if(file.setKey&&(file.setKey!==local.key||file.setOwner!==local.owner))continue;
-    for(const image of local.images)if((!file.size||image.size===file.size)&&await encodeFile(image)===file.data)return local;
+    for(const image of local.images)if((!file.size||image.size===file.size)&&await encodeFile(image)===(await expandSticker(file)).data)return local;
   }
 }
 

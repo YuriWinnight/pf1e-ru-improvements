@@ -1,3 +1,5 @@
+import {stickerData,expandSticker,isReference} from "./mail-sticker-store.js";
+import {withMediaBudget} from "./mail-media.js";
 const MODULE = "pf1e-ru-improvements";
 const MiB=1024*1024;
 // In Foundry 11 the socket accepts 100,000,000 bytes including the base64 envelope.
@@ -114,31 +116,33 @@ export async function publishSet(journal,collection){
     const start=offset;offset+=chunk.length;
     if(existing.some(p=>p.part.index===index))continue;
     const stickers=[];
-    for(const [i,image] of chunk.entries())stickers.push({uid:collection.uids?.[start+i],name:image.name,type:image.type,data:await encodeFile(image)});
+    for(const [i,image] of chunk.entries())stickers.push({uid:collection.uids?.[start+i],name:image.name,type:image.type,data:await stickerData(image,encodeFile)});
     const stickerSet={id,name,from,key:collection.key||id,owner:collection.owner||from,index,total:chunks.length,stickers};
-    const created=await journal.createEmbeddedDocuments("JournalEntryPage",[{
+    const created=await withMediaBudget(stickers,()=>journal.createEmbeddedDocuments("JournalEntryPage",[{
       type:"text",name:"Коллекция стикеров",flags:{[MODULE]:{stickerSet}}
-    }],{renderSheet:false});
+    }],{renderSheet:false}));
     if(!created?.length)throw Error("Не удалось сохранить коллекцию стикеров.");
   }
   return id;
 }
-export function sharedSet(row){
+export async function sharedSet(row){
   const journal=row.page?.parent, file=row.attachment;
   if(!journal||!file?.sticker||!file.data)return;
+  const original=await expandSticker(file);
   // Old letters only held the sticker itself. Reuse an exact match already
   // shared by this sender in this conversation, never a similarly named file.
   const ids=new Set();
   if(file.setId)ids.add(file.setId);
   else for(const page of journal.pages){
     const part=page.getFlag(MODULE,"stickerSet");
-    if(part?.id&&part.from===row.from&&part.stickers?.some(s=>s.data===file.data))ids.add(part.id);
+    if(part?.id&&part.from===row.from&&part.stickers?.some(s=>s.data===original.data||isReference(s.data)))ids.add(part.id);
   }
   for(const id of ids){
     const parts=partsFor(journal,id,row.from).map(p=>p.part);
     if(!parts.length||parts.some((p,i)=>p.index!==i||p.total!==parts.length||!Array.isArray(p.stickers)))continue;
-    const stickers=parts.flatMap(p=>p.stickers);
-    if(stickers.some(s=>s.data===file.data))return {id,key:parts[0].key||id,owner:parts[0].owner||row.from,name:parts[0].name,stickers};
+    const stickers=[];
+    for(const entry of parts.flatMap(p=>p.stickers))stickers.push(await expandSticker(entry));
+    if(stickers.some(s=>s.data===original.data))return {id,key:parts[0].key||id,owner:parts[0].owner||row.from,name:parts[0].name,stickers};
   }
 }
 export async function removeUnusedSet(journal,id,from){
@@ -177,7 +181,7 @@ export async function pack(ref,journal,afterDelivery) {
   const file = staged?.file??staged;
   if (!file) throw new Error("Временная копия вложения недоступна.");
   checkFileSize(file.size);
-  const data = await encodeFile(file);
+  const data = await stickerData(file,encodeFile);
   const set=ref.sticker&&(stickerBackups.get(ref.key)??staged.collection);
   const setId=set?.id;
   if(setId&&(set.images?.length||set.backup||!set.remote)){
@@ -210,7 +214,7 @@ export function unpack(file) {
   return new Blob([bytes], {type: category(file) === "file" ? "application/octet-stream" : file.type});
 }
 
-// Browser-private session cache. Journals contain the durable file; no
+// Browser-private session cache. Journals retain the durable reference; no
 // player-uploaded private media is served from Foundry's public Data paths.
 let cacheWork = Promise.resolve();
 const cacheDir = () => MODULE + "-mail-" + game.world.id + "-" + game.user.id;
