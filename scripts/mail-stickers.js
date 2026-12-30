@@ -47,6 +47,19 @@ async function snapshot(row){
     uids:part.stickers.map(s=>s.uid),images:await decodeStickers(part.stickers)};
 }
 
+// Handle saves and re-forwards made while the original sender is still
+// copying the set. This wait only runs for collection work, never for a letter.
+async function pendingSnapshot(row) {
+  const created=row.page?._stats?.createdTime??row.time;
+  if(!row.attachment?.backupPending||!(Date.now()-created<30000))return;
+  for(let i=0;i<60;i++){
+    const copy=await snapshot(row);
+    if(copy)return copy;
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  return snapshot(row);
+}
+
 async function remoteOrCopy(link,row){
   try{
     const pack=await serverCollection(link);
@@ -61,8 +74,12 @@ async function remoteOrCopy(link,row){
 
 // Retain the original author's link across forwards. Use only a revision
 // shared in this thread, never a private pack with a similar name.
-export async function forwardedSet(row){
+export async function forwardedSet(row,forSend=false){
   const file=row.attachment;
+  if(forSend&&file.setId&&file.setKey&&file.setOwner){
+    return {id:file.setId,key:file.setKey,owner:file.setOwner,remote:!!file.remote,
+      backup:async()=>await snapshot(row)??await pendingSnapshot(row)??(file.remote?undefined:forwardedSet(row))};
+  }
   if(file?.remote&&file.setKey&&file.setOwner)
     return remoteOrCopy({id:file.setId,key:file.setKey,owner:file.setOwner,remote:true},row);
   try{
@@ -100,7 +117,7 @@ async function receivedCopy(row){
 
 export async function addReceivedSet(row,host){
   const source=await forwardedSet(row);
-  const set=source?.images?.length?source:await receivedCopy(row);
+  const set=source?.images?.length?source:await pendingSnapshot(row)??await receivedCopy(row);
   let index,added=false;
   // Read and merge inside the same queue slot, including rapid consecutive saves.
   const updated=await stickerLibrary(async packs=>{
@@ -247,9 +264,13 @@ export async function openStickers(host,send,signal,currentPeer){
         const n=Number(b.dataset.image);
         if(!edit){
           const dest=currentPeer();
-          if(!pack.shared&&pack.owner===game.user.id)await change(replace({...pack,shared:true}),index);
           if(signal.aborted||dest!==currentPeer())return;
-          await send(pack.images[n],packs[index]);
+          await send(pack.images[n],{...pack,fromShelf:true});
+          if(!pack.shared&&pack.owner===game.user.id){
+            pack.shared=true;
+            void stickerLibrary(current=>current.map(p=>p.key===pack.key&&p.owner===pack.owner?{...p,shared:true}:p))
+              .catch(error=>{pack.shared=false;console.warn("pf1e-ru-improvements",error);});
+          }
           host.closest(".mail-emoji").hidden=true;return;
         }
         if(await Dialog.confirm({title:"Убрать стикер?",content:"<p>Отправленные стикеры останутся в переписке.</p>",defaultYes:false}))

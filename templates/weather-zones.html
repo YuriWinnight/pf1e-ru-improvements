@@ -7,6 +7,9 @@
         <label>От<input type="number" step="any" name="bottom"></label>
         <label>До, не включая<input type="number" step="any" name="top"></label>
       </div>
+      <label title="Замыкает небольшие зазоры только при поиске комнат. Стены карты сохраняются без изменений.">Зазоры между стенами
+        <select name="gap"><option value="0">Только точные стыки</option><option value="0.25" selected>До ¼ клетки</option><option value="0.5">До ½ клетки</option><option value="1">До 1 клетки</option><option value="2">До 2 клеток</option></select>
+      </label>
       <div class="wz-tools">
         <button data-do="detect"><i class="fas fa-vector-square"></i> Найти по стенам</button>
         <button data-do="pick"><i class="fas fa-crosshairs"></i> Выбрать кликом</button>

@@ -135,6 +135,29 @@ export function fxAvailable() {
 export function currentWeather() {
   return game.settings.get(MODULE, SETTING);
 }
+// The viewed scene can differ from the active scene (GM preview, split party).
+export function sceneWeather(state, id = canvas?.scene?.id) {
+  return state.scenes?.find(s => s.id === id) ?? state;
+}
+export async function applyHere(weather) {
+  const id = canvas?.scene?.id;
+  if (!id || !canvas.ready || !game.user.isGM) return;
+  const state = currentWeather();
+  const scenes = (state.scenes ?? []).filter(s => s.id !== id && (!game.scenes || game.scenes.has(s.id)));
+  const {selected, clouds, storm, label, enabled} = weather;
+  scenes.push({id, selected, clouds, storm, label, enabled});
+  return setWeather({...state, scenes});
+}
+export function toggleAll(state) {
+  const any = state.enabled || state.scenes?.some(s => s.enabled);
+  const toggle = s => ({...s, enabled: !any && !!s.label && s.resume !== false, resume: any ? !!s.enabled : true});
+  const result = {...toggle(state), scenes:(state.scenes ?? []).map(toggle)};
+  if(!any && !result.enabled && !result.scenes.some(s => s.enabled)){
+    result.enabled = !!state.label;
+    result.scenes = result.scenes.map(s => ({...s, enabled:!!s.label}));
+  }
+  return result;
+}
 export async function setWeather(state) {
   if (!game.user.isGM || !fxAvailable()) return;
   await game.settings.set(MODULE, SETTING, state);
@@ -232,7 +255,12 @@ function stopWeather() {
   owner = null;
 }
 
-function displayWeather(state) {
+let lastView;
+function displayWeather(settings, force = true) {
+  const state = sceneWeather(settings);
+  const view = JSON.stringify([canvas?.scene?.id, state.enabled, state.selected, state.clouds, state.storm]);
+  if (!force && lastView === view) return;
+  lastView = view;
   stopWeather();
   if (!state?.enabled || !canvas?.ready || !fxAvailable() || !canvas.fxmaster) return;
   if (!game.settings.get("fxmaster", "enable") || game.settings.get("fxmaster", "disableAll")) return;
@@ -269,7 +297,7 @@ export function registerWeather(refresh) {
   Hooks.once("init", () => game.settings.register(MODULE, SETTING, {
     type: Object, scope: "world", config: false,
     default: { enabled: false, selected: [], clouds: "", label: "" },
-    onChange: state => { displayWeather(state); refresh(); }
+    onChange: state => { displayWeather(state,false); refresh(); }
   }));
   Hooks.on("canvasTearDown", stopWeather);
   Hooks.on("canvasReady", () => { displayWeather(currentWeather()); refresh(); });

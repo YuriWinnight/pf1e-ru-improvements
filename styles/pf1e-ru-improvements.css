@@ -1053,3 +1053,7 @@
 .scene-sheet.pf1ru-scene-config form > button[type="submit"] {
   width: calc(100% - 18px);
 }
+
+/* Foundry 11. Reclaim the logo row for the scene controls. */
+#interface > #ui-left > #logo { display: none !important; }
+#interface > #ui-left > #controls { padding-top: 10px; }

@@ -125,7 +125,8 @@ function deliver() {
         if (!journal) { deferred.add(msg.to); continue; }
         // A reconnect can repeat a submission after the server already committed it.
         if (!rows(msg.to).some(row => row.nonce === msg.nonce && row.from === game.user.id)) {
-          const attachment = await pack(msg.file,journal);
+          const afterDelivery = [];
+          const attachment = await pack(msg.file,journal,afterDelivery);
           if (!state.outbox.some(entry=>entry.nonce===msg.nonce)) continue;
           if(attachment)checkFileSize(attachment.size);
           const readers=flag(journal,"conversation").map(id=>game.users.get(id)).filter(Boolean);
@@ -142,6 +143,10 @@ function deliver() {
             } } }
           }], { keepId: true, renderSheet: false });
           if (!created?.some(page=>flag(page,"letter")?.nonce===msg.nonce)) throw new Error("Сервер не подтвердил запись сообщения.");
+          for(const publish of afterDelivery)void publish().catch(error=>{
+            console.warn(MODULE,"Копия набора",error);
+            if(!attachment?.remote)ui.notifications.warn("Стикер доставлен, но резервную копию коллекции сохранить не удалось.");
+          });
         }
         state.outbox = state.outbox.filter(m => m.nonce !== msg.nonce);
         save(); await discard(msg.file);
@@ -951,7 +956,7 @@ class Messenger extends Application {
         const copy={body:source.body??"",dice:displayDice(source),forward,order};
         if(f){
           checkFileSize(f.size);
-          const collection=f.sticker?await forwardedSet({...letter,page:original}):undefined;
+          const collection=f.sticker?await forwardedSet({...letter,page:original},true):undefined;
           copy.file=await stage(new File([attachmentBlob(source)],f.name,{type:f.type}),collection);
           if(f.voice)Object.assign(copy.file,{voice:true,duration:f.duration});
           if(f.sticker)copy.file.sticker=true;

@@ -1,6 +1,6 @@
 import { registerAudio, showAudio, audioAction } from "./weather-audio.js";
 import { climates, seasons, heights, forecast, groups, suggested, rollStorm } from "./weather-rules.js";
-import { MODULE, actorsFor, activeBuffs, activeStorm, applyBuffs, fxAvailable, registerWeather, currentWeather, setWeather, particlesFor } from "./weather-effects.js";
+import { MODULE, actorsFor, activeBuffs, activeStorm, applyBuffs, fxAvailable, registerWeather, currentWeather, sceneWeather, applyHere, toggleAll, setWeather, particlesFor } from "./weather-effects.js";
 
 const escape = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const icon = name => `<i class="fas fa-${name}" aria-hidden="true"></i>`;
@@ -95,7 +95,7 @@ export class WeatherPanel extends Application {
       this.$("[name=year]").value = date.year;
     }
     this.drawReport();
-    const current = currentWeather();
+    const current = sceneWeather(currentWeather());
     const storm = saved.selected ? saved.storm ?? this.report?.sky?.phenomenon === "Гроза" : current.storm;
     this.check(saved.selected ?? current.selected, storm, saved.hail ?? this.report?.sky?.hail);
     showAudio(this.root);
@@ -229,9 +229,21 @@ export class WeatherPanel extends Application {
     this.$("[data-state]").textContent = !available ? "Требуется FXMaster" : state.label
       ? (state.enabled ? "Сейчас · " : "На паузе · ") + state.label : "Пока не включены";
     const toggle = this.$("[data-do=toggle]");
-    toggle.innerHTML = state.enabled ? icon("pause") + " Выключить" : icon("play") + " Включить";
-    toggle.disabled = !available || !state.label || this.busy;
+    const here = sceneWeather(state);
+    const any = state.enabled || state.scenes?.some(s => s.enabled);
+    const local = this.$("[data-do=scene-toggle]");
+    this.$("[data-scene-state]").textContent = canvas?.scene?.name
+      ? [canvas.scene.name,here.label && (here.enabled ? here.label : "На паузе")].filter(Boolean).join(" · ")
+      : "Сцена не открыта";
+    this.$("[data-scene-state]").title = here.label ? (here.enabled ? "Сейчас · " : "На паузе · ") + here.label : "";
+    this.$("[data-do=scene-apply]").disabled = !available || !canvas?.ready || !canvas.scene?.id || this.busy ||
+      !particlesFor(this.selected,this.storm ? "Пасмурно" : this.report?.sky?.clouds).length;
+    local.innerHTML = here.enabled ? icon("pause") + " Выключить" : icon("play") + " Включить";
+    local.disabled = !available || !canvas?.ready || !canvas.scene?.id || !here.label || this.busy;
+    toggle.innerHTML = any ? icon("pause") + " Выключить" : icon("play") + " Включить";
+    toggle.disabled = !available || !(state.label || state.scenes?.some(s => s.label)) || this.busy;
     this.$("[data-do=broadcast]").disabled = !available || this.busy;
+    if(state.scenes?.length)this.$("[data-state]").textContent="Отдельных настроек сцен · "+state.scenes.length;
   }
 
   async action(key, button) {
@@ -271,18 +283,21 @@ export class WeatherPanel extends Application {
         ui.notifications.info("Погода обновлена. Листов — " + actors.length);
         break;
       }
-      case "broadcast": {
+      case "scene-apply": case "broadcast": {
         const selected = this.selected;
         const clouds = this.storm ? "Пасмурно" : this.report?.sky?.clouds ?? "";
         const label = [this.storm ? "Гроза" : "", ...selected, clouds].filter(Boolean).join(" · ");
         const enabled = particlesFor(selected, clouds).length > 0;
-        await setWeather({ enabled, selected, clouds, storm: this.storm, label: enabled ? label : "" });
+        const weather = { enabled, selected, clouds, storm: this.storm, label: enabled ? label : "" };
+        if(key==="scene-apply")return applyHere(weather);
+        await setWeather({...weather,scenes:[],resume:true});
         return audioAction("follow", this);
       }
-      case "toggle": {
-        const state = currentWeather();
-        return setWeather({ ...state, enabled: !state.enabled });
+      case "scene-toggle": {
+        const here=sceneWeather(currentWeather());
+        return applyHere({...here,enabled:!here.enabled});
       }
+      case "toggle": return setWeather(toggleAll(currentWeather()));
     }
   }
 }

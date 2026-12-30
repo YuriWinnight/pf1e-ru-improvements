@@ -28,9 +28,27 @@ export function bufferStartupDocuments(socket, backend, report = console.error) 
   const queue = [], original = backend.activateSocketListeners;
   let handler, activated = false, cancelled = false, resolveDone;
   const done = new Promise(resolve => { resolveDone = resolve; });
-  const capture = response => queue.push(response);
+  // A slow or stalled canvas must not keep a user's connection occupied.
+  // Only short-circuit a server-approved User update for this client by a GM.
+  let session, leaving = false;
+  function logoutDuringLoad({request, result, userId}) {
+    if (!session || leaving || request?.type !== "User" || request.action !== "update" ||
+        request.pack || request.parentUuid || request.options?.pf1ruRequestLogout !== true ||
+        !session.userId || session.userId === userId ||
+        !result?.some(change => change._id === session.userId && Object.hasOwn(change, "role"))) return false;
+    const sender = session.users?.get?.(userId) ?? session.data?.users?.find?.(u => u._id === userId);
+    if (!sender || !(sender.role >= CONST.USER_ROLES.ASSISTANT)) return false;
+    leaving = true;
+    session.logOut();
+    return true;
+  }
+  const capture = response => { if (!logoutDuringLoad(response)) queue.push(response); };
   socket.on('modifyDocument', capture);
-  const state = { done, get pending() { return queue.length; }, cancel() {
+  const state = { done, watchLogout(current) {
+    session = current;
+    const index = queue.findIndex(logoutDuringLoad);
+    if (index >= 0) queue.splice(index, 1);
+  }, get pending() { return queue.length; }, cancel() {
     if (activated || cancelled) return;
     cancelled = true;
     socket.off('modifyDocument', capture);
@@ -111,5 +129,5 @@ if (typeof Game !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.Datab
 // Fallback for loaders which execute this file after Game.getData has returned.
 Hooks.once('init', () => {
   if (game.system.id !== 'pf1' || Number(game.release?.generation) !== 11 || game.ready) return;
-  bufferStartupDocuments(game.socket, CONFIG.DatabaseBackend);
+  bufferStartupDocuments(game.socket, CONFIG.DatabaseBackend).watchLogout(game);
 });

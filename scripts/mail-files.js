@@ -60,23 +60,33 @@ export function localStickers(packs) {
   const key = ["stickers", game.world.id, game.user.id].join("/");
   return packs ? stored("put", key, packs) : stored("get", key);
 }
+const stickerBackups = new Map();
+const publishing = new Map();
 export async function stage(file, collection) {
   checkFileSize(file?.size);
-  if(collection&&!collection.remote)for(const image of collection.images)checkFileSize(image.size);
+  const limit=fileLimit()*MiB;
+  if(collection&&!collection.remote)for(const image of collection.images??[])if(image.size>limit)checkFileSize(image.size);
   const key = [game.world.id, game.user.id, foundry.utils.randomID()].join(".");
-  // Keep the images until delivery, even for a remote link. A second
-  // client may not be able to read the sender's server-side files.
-  let staged=collection;
+  // A published revision survives reloads on the server. Keep only the
+  // selected sticker and its link in IndexedDB, not a new copy of every file.
+  let staged=collection,backup;
   if(collection){
     const id=collection.id||collection.key||foundry.utils.randomID();
     staged={...collection,id,key:collection.key||id,owner:collection.owner||game.user.id};
-    if(collection.remote&&collection.images?.some(image=>image.size>fileLimit()*MiB))
-      staged={id,key:staged.key,owner:staged.owner,remote:true};
+    if(collection.remote||collection.fromShelf||collection.backup){
+      if(collection.backup||(collection.images?.length && !collection.images.some(image=>image.size>limit)))backup=staged;
+      staged={id,key:staged.key,owner:staged.owner,remote:!!collection.remote};
+    }
   }
   await stored("put", key, staged?{file,collection:staged}:file);
+  if(backup)stickerBackups.set(key,backup);
   return {key, name: file.name || "Изображение.png", type: file.type || "application/octet-stream", size: file.size};
 }
-export const discard = ref => ref?.key ? stored("delete", ref.key) : Promise.resolve();
+export async function discard(ref) {
+  if(!ref?.key)return;
+  stickerBackups.delete(ref.key);
+  await stored("delete",ref.key);
+}
 // Store one copy of each shared revision per conversation. Pages without a
 // letter are not chat entries. Split large packs across independent socket writes.
 function partsFor(journal,id,from){
@@ -140,22 +150,42 @@ export async function removeUnusedSet(journal,id,from){
   const ids=partsFor(journal,id,from).map(p=>p.page.id);
   if(ids.length)await journal.deleteEmbeddedDocuments("JournalEntryPage",ids);
 }
-export async function pack(ref,journal) {
+// Only one sender-side backup per conversation and revision, even on rapid taps.
+function backupOnce(journal,set) {
+  const key=[journal.id,game.user.id,set.owner,set.key,set.id].join("/");
+  if(!publishing.has(key)){
+    const task=(async()=>{
+      const parts=partsFor(journal,set.id,game.user.id);
+      if(parts.length&&parts.every(({part},i)=>part.index===i&&part.total===parts.length))return;
+      let source=set;
+      if(set.backup)source=await set.backup();
+      else if(!set.images?.length&&!set.remote){
+        // Restored outbox after a browser restart.
+        const {stickerLibrary}=await import("./mail-library.js");
+        source=(await stickerLibrary()).find(p=>p.id===set.id&&p.owner===set.owner&&p.key===set.key);
+      }
+      if(source?.images?.length)await publishSet(journal,source);
+      else if(!set.remote)throw Error("Коллекция недоступна.");
+    })().finally(()=>publishing.delete(key));
+    publishing.set(key,task);
+  }
+  return publishing.get(key);
+}
+export async function pack(ref,journal,afterDelivery) {
   if (!ref) return null;
   const staged = await stored("get", ref.key);
   const file = staged?.file??staged;
   if (!file) throw new Error("Временная копия вложения недоступна.");
   checkFileSize(file.size);
   const data = await encodeFile(file);
-  const set=ref.sticker&&staged.collection;
-  let setId=set?.id;
-  if(set?.images?.length){
-    // publishSet reuses a complete revision in this conversation.
-    // If optional backup fails a valid server link can still be sent.
-    try{setId=await publishSet(journal,set);}
-    catch(error){if(!set.remote)throw error;console.warn(MODULE,"Копия набора",error);}
+  const set=ref.sticker&&(stickerBackups.get(ref.key)??staged.collection);
+  const setId=set?.id;
+  if(setId&&(set.images?.length||set.backup||!set.remote)){
+    const publish=()=>backupOnce(journal,set);
+    if(afterDelivery)afterDelivery.push(publish);
+    else await publish().catch(error=>{if(!set.remote)throw error;console.warn(MODULE,"Копия набора",error);});
   }
-  const link=setId?{setId,setKey:set.key||setId,setOwner:set.owner||game.user.id,remote:!!set.remote}:{};
+  const link=setId?{setId,setKey:set.key||setId,setOwner:set.owner||game.user.id,remote:!!set.remote,...(afterDelivery?.length?{backupPending:true}:{})}:{};
   return { name:ref.name, type:ref.type, size:file.size, data, ...(ref.voice?{voice:true,duration:ref.duration}:{}), ...(ref.sticker && category(file)==="image"?{sticker:true,...link}:{}) };
 }
 export function encodeFile(file) {

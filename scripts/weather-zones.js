@@ -1,4 +1,4 @@
-import {zones,atHeight,viewerHeight,wallRange,roomsAt,sceneFloors,floorAt,inside,signature,validPolygon,normalizeZone,joinTolerance,attachPoint,sections} from "./weather-geometry.js";
+import {zones,atHeight,viewerHeight,wallRange,roomsAt,roomTolerance,sceneFloors,floorAt,inside,signature,validPolygon,normalizeZone,attachPoint,sections} from "./weather-geometry.js";
 import {openSources,leaveSources} from "./weather-sources.js";
 import {sources,sourceKey} from "./local-atmosphere.js";
 const MODULE="pf1e-ru-improvements",KEY="weatherZones";
@@ -224,7 +224,7 @@ export class ZoneManager extends Application{
     const z=range.bottom??(range.top!=null?range.top-0.01:viewerHeight());
     const floor=this.levels.find(f=>sameBand(f,range));
     const existing=new Set(zones(this.scene).filter(row=>floor?sameBand(row,range):atHeight(row,z)).map(row=>signature(row.points)));
-    const found=roomsAt(this.scene,z,floor??null);
+    const found=roomsAt(this.scene,z,floor??null,roomTolerance(this.scene,Number(this.field("gap").value)));
     this.already=found.length>0;
     return found.filter(p=>!existing.has(signature(p)));
   }
@@ -348,6 +348,41 @@ export class ZoneManager extends Application{
     const snap=(p,e)=>e.shiftKey||!canvas.scene.grid.type?p.map(Math.round):
       canvas.walls._getWallEndpointCoordinates({x:p[0],y:p[1]},{snap:true});
     const remember=()=>this.remember();
+    let pointer,panFrame,lastPan;
+    const edgeX=()=>{
+      const bar=document.getElementById("sidebar")?.getBoundingClientRect();
+      return bar?.width&&bar.left>innerWidth/2&&bar.left<innerWidth ? bar.left : innerWidth;
+    };
+    const stopPan=()=>{
+      if(panFrame!=null)cancelAnimationFrame(panFrame);
+      pointer=null;panFrame=lastPan=null;
+    };
+    this.events.signal.addEventListener("abort",stopPan,{once:true});
+    const tracing=()=>this.drag!=null||(this.dividing?this.first:this.mode==="draw"&&this.draft?.points.length);
+    const pan=now=>{
+      panFrame=null;
+      if(!pointer||!active()||!tracing()||this.busy||canvas.scene!==this.scene)return stopPan();
+      const {clientX:x,clientY:y}=pointer;
+      if(document.elementFromPoint(x,y)!==canvas.app.view)return stopPan();
+      const speed=(v,max)=>Math.min(1,Math.max(0,(v-max+54)/54))-Math.min(1,Math.max(0,(54-v)/54));
+      const dx=speed(x,edgeX()),dy=speed(y,innerHeight);
+      if(!dx&&!dy)return stopPan();
+      const step=480*Math.min(50,now-(lastPan??now-16))/1000/scale();
+      lastPan=now;
+      const pivot=canvas.stage.pivot,ox=pivot.x,oy=pivot.y;
+      canvas.pan({x:ox+dx*step,y:oy+dy*step});
+      if(ox===pivot.x&&oy===pivot.y)return stopPan();
+      this.cursor=this.dividing?pos(pointer):snap(pos(pointer),pointer);
+      if(this.drag!=null)this.draft.points[this.drag]=this.cursor;
+      drawEditor();
+      panFrame=requestAnimationFrame(pan);
+    };
+    on("pointermove",e=>{
+      if(!over(e)||!tracing()||this.busy||(e.clientX>54&&e.clientX<edgeX()-54&&e.clientY>54&&e.clientY<innerHeight-54))return stopPan();
+      pointer={clientX:e.clientX,clientY:e.clientY,shiftKey:e.shiftKey};
+      if(panFrame==null)panFrame=requestAnimationFrame(pan);
+    });
+    on("pointerout",e=>{if(over(e))stopPan();});
     on("keydown",e=>{
       if(e.target.closest?.("input,textarea,select")||this.busy)return;
       if(e.key==="Escape"){stop(e);this.reset();}
@@ -411,7 +446,10 @@ export class ZoneManager extends Application{
       }
     });
     on("pointerup",e=>{if(over(e)&&e.button===0)stop(e);this.drag=null;});
-    for(const type of ["pointercancel","blur"])on(type,()=>{this.drag=null;});
+    for(const type of ["pointercancel","blur"])on(type,e=>{
+      if(type==="blur"&&e.target!==window)return;
+      stopPan();this.drag=null;
+    });
   }
   async close(options){
     this.events?.abort();

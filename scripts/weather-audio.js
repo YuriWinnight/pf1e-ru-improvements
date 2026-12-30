@@ -1,7 +1,7 @@
 import { registerAcoustics, weatherAcoustics } from "./weather-acoustics.js";
 import { MODULE } from "./weather-effects.js";
 
-// Local audio belongs to the GM's Kingmaker installation. Never package it.
+// Prefer the module assets. Older installations can still use their external copy.
 const SETTING = "weatherAmbience";
 const tracks = {
   rain: "Дождь", thunderstorm: "Гроза", "cold-wind": "Холодный ветер", "colder-wind": "Завывание ветра",
@@ -52,38 +52,48 @@ function play(settings) {
   for (const [track, entry] of active) {
     if (levels.has(track)) continue;
     active.delete(track);
-    if (entry.sound.playing) entry.sound.stop();
+    if (entry.sound?.playing) entry.sound.stop();
   }
   for (const [track, volume] of levels) {
     const current = active.get(track);
     if (current) {
-      if (current.volume !== volume && current.sound.playing) current.sound.volume = volume;
+      if (current.volume !== volume && current.sound?.playing) current.sound.volume = volume;
       current.volume = volume;
     } else startTrack(track, volume);
   }
 }
 
 async function startTrack(track, volume) {
-  const src = MODULE + "/weather/" + track + ".ogg";
-  const sound = game.audio.create({ src, singleton: false });
-  const entry = { sound, volume };
+  const file = track + ".ogg";
+  const bundled = "modules/" + MODULE + "/assets/audio/weather/" + file;
+  const entry = { sound: null, volume };
   active.set(track, entry);
-  try {
-    await sound.load();
-    if (active.get(track) !== entry) return;
-    if (!sound.loaded || sound.failed) throw Error(src);
-    weatherAcoustics(sound);
-    sound.play({ loop: true, volume: entry.volume, fade: 500 });
-  } catch (error) {
-    if (active.get(track) !== entry) return;
-    active.delete(track);
-    console.warn(MODULE, "Weather audio", error);
-    if (game.user.isGM) ui.notifications.warn("Не удалось воспроизвести файл Data/" + src);
+  const errors = [];
+  for (const src of [bundled, MODULE + "/weather/" + file]) {
+    try {
+      const sound = entry.sound = game.audio.create({ src, singleton: false });
+      await sound.load();
+      if (active.get(track) !== entry) return;
+      if (!sound.loaded || sound.failed) throw Error(src);
+      weatherAcoustics(sound);
+      await sound.play({ loop: true, volume: entry.volume, fade: 500 });
+      return;
+    } catch (error) {
+      if (active.get(track) !== entry) return;
+      if (entry.sound?.playing) entry.sound.stop();
+      entry.sound = null;
+      errors.push(error);
+    }
   }
+  // Keep the failed slot until explicitly stopped or replaced. Slider changes
+  // and weather refreshes must not start another stream of failing requests.
+  console.warn(MODULE, "Weather audio", file, errors);
+  if (game.user.isGM) ui.notifications.warn("Не удалось воспроизвести «" + tracks[track] +
+    "» (" + file + "). Проверьте установку модуля и включите дорожку заново.");
 }
 
 export function registerAudio(refresh) {
-  registerAcoustics(() => Array.from(active.values(), entry => entry.sound));
+  registerAcoustics(() => Array.from(active.values(), entry => entry.sound).filter(Boolean));
   Hooks.once("init", () => game.settings.register(MODULE, SETTING, {
     type: Object, scope: "world", config: false,
     default: { enabled: false, mode: "auto", track: "", volume: 35 },

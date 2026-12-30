@@ -99,20 +99,23 @@ export function signature(points){
 
 // A wall or lintel may start slightly above the floor. Use the actual
 // vertical overlap, excluding walls which only touch the adjacent storey.
-export function roomsAt(scene,z,floor=floorAt(scene,z)){
-  if(!floor)return rooms(scene.walls,z,joinTolerance(scene));
+export function roomsAt(scene,z,floor=floorAt(scene,z),tolerance=roomTolerance(scene)){
+  // Discard slivers formed by nearly coincident wall segments.
+  const minimum=(scene.grid?.size||0)**2/16;
+  const detect=(lines,height)=>rooms(lines,height,tolerance,null,roomTolerance(scene)).filter(points=>area(points)>=minimum);
+  if(!floor)return detect(scene.walls,z);
   const walls=[];
   for(const wall of scene.walls){
     const {bottom,top}=wallRange(wall);
     if(Math.max(bottom??-Infinity,floor.bottom)<Math.min(top??Infinity,floor.top))
       walls.push({c:wall.c});
   }
-  return rooms(walls,floor.bottom,joinTolerance(scene));
+  return detect(walls,floor.bottom);
 }
 
 // Split crossings, T junctions and collinear walls first. Traverse each
 // directed edge once, always taking the next clockwise turn at its endpoint.
-export function rooms(walls,z,tolerance=0,outer=null){
+export function rooms(walls,z,tolerance=0,outer=null,cornerLimit=tolerance){
   const lines=[];
   for(const wall of walls){
     if(!wall.c||!atHeight(wallRange(wall),z))continue;
@@ -120,26 +123,38 @@ export function rooms(walls,z,tolerance=0,outer=null){
     if(x===u&&y===v)continue;
     lines.push(edge([x,y],[u,v]));
   }
-  // Wall endpoints can miss a sloped wall by several map pixels. Join only
-  // dangling ends, without moving or extending the actual Foundry documents.
+  // A corner can already belong to one room while the adjoining wall
+  // stops just short of it. Extend only in an unoccupied direction, never
+  // moving the real walls. An exact T intersection needs no extra edge.
   if(tolerance>0){
     const tips=new Map();
     for(const l of lines)for(const t of [0,1]){
       const p=[l.x+t*l.dx,l.y+t*l.dy],k=String(p);
-      tips.set(k,tips.has(k)?null:{p,l});
+      if(!tips.has(k))tips.set(k,{p,ends:[]});
+      tips.get(k).ends.push({l,t});
     }
     const links=[];
-    for(const tip of tips.values()){
-      if(!tip)continue;
-      const {p,l}=tip;
-      let best=tolerance,hit;
+    for(const {p,ends} of tips.values()){
+      // Only a free end should bridge an entire doorway. Long extensions
+      // from finished corners would cut L-shaped rooms into extra cells.
+      let best=ends.length>1?Math.min(cornerLimit,tolerance):tolerance,hit,target;
       for(const b of lines){
-        if(l===b||p[0]<b.minX-best||p[0]>b.maxX+best||p[1]<b.minY-best||p[1]>b.maxY+best)continue;
+        if(p[0]<b.minX-best||p[0]>b.maxX+best||p[1]<b.minY-best||p[1]>b.maxY+best||ends.some(e=>e.l===b))continue;
         const q=project(p,[b.x,b.y],[b.x+b.dx,b.y+b.dy]);
-        const d=Math.hypot(p[0]-q[0],p[1]-q[1]);
-        if(d<=best){best=d;hit=q;}
+        const dx=q[0]-p[0],dy=q[1]-p[1],d=Math.hypot(dx,dy);
+        if(d>best)continue;
+        if(d<EPS){hit=null;break;}
+        const angles=ends.map(({l,t})=>(t?1:-1)*(dx*l.dx+dy*l.dy)/(d*Math.hypot(l.dx,l.dy)));
+        if(angles.some(a=>a< -0.98))continue;
+        if(ends.length>1&&!angles.some(a=>a>0.97))continue;
+        best=d;hit=q;target=b;
       }
-      if(hit&&best>EPS)links.push(edge(p,hit));
+      if(hit){
+        // Keep the vertex on sloping lines even with floating point roundoff.
+        const b=target;
+        b.cuts.push(((hit[0]-b.x)*b.dx+(hit[1]-b.y)*b.dy)/(b.dx*b.dx+b.dy*b.dy));
+        links.push(edge(p,hit));
+      }
     }
     lines.push(...links);
   }
@@ -169,17 +184,23 @@ export function rooms(walls,z,tolerance=0,outer=null){
   const found=[],seen=new Set();
   for(const [key,v] of graph)for(const next of v.links.keys()){
     let a=key,b=next;
-    const path=[],positions=new Map();
+    const path=[a],positions=new Map([[a,0]]);
     while(!seen.has(a+"|"+b)){
       seen.add(a+"|"+b);
-      if(positions.has(a)){
-        while(path.at(-1)!==a)positions.delete(path.pop());
-      }else{positions.set(a,path.length);path.push(a);}
+      if(positions.has(b)){
+        // A dangling wall or a bridge to another loop can cause the walk
+        // to revisit a corner before it returns to the starting half-edge.
+        const start=positions.get(b);
+        const poly=path.slice(start).map(k=>graph.get(k).p);
+        if(poly.length>=3){
+          const size=area(poly);
+          if(size>1)found.push(poly);
+          else if(outer&&size< -1)outer.push(poly.reverse());
+        }
+        while(path.length>start+1)positions.delete(path.pop());
+      }else{positions.set(b,path.length);path.push(b);}
       [a,b]=[b,graph.get(b).turn.get(a)];
     }
-    const poly=path.map(k=>graph.get(k).p);
-    if(poly.length>=3&&area(poly)>1)found.push(poly);
-    else if(outer&&poly.length>=3&&area(poly)<-1)outer.push(poly.reverse());
   }
   return found.sort((a,b)=>area(a)-area(b));
 }
@@ -192,6 +213,9 @@ const perimeter=points=>points.map((a,i)=>[a,points[(i+1)%points.length]]);
 const edges=lines=>lines.map(([p,q])=>({c:[...p,...q]}));
 export function joinTolerance(scene){
   return Math.max(3,Math.min(32,(scene.grid?.size||globalThis.canvas?.dimensions?.size||100)*0.14));
+}
+export function roomTolerance(scene,cells=0.25){
+  return Math.max(0,Math.min(2,cells))*(scene.grid?.size||globalThis.canvas?.dimensions?.size||100);
 }
 export function attachPoint(zone,p,tolerance){
   let nearest=null;

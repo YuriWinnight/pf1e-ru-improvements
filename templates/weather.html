@@ -38,7 +38,7 @@
       <button type="button" class="pw-link" data-do="sound" title="Перевести три дорожки в автоматический режим и включить звук"><i class="fas fa-cloud-sun-rain"></i> Подобрать по погоде</button>
       <button type="button" class="pw-link" data-do="stop"></button>
     </div>
-    <p class="pw-hint">Автодорожки меняются вместе с анимациями. Для ручного управления выберите запись в нужной строке.</p>
+    <p class="pw-hint">Автодорожки меняются при применении погоды на всех картах. Для ручного управления выберите запись в нужной строке.</p>
     <div class="pw-head"><h2>Эффекты на листах</h2>
       <div class="pw-links"><button type="button" class="pw-link" data-do="read" title="Отметить эффекты, действующие хотя бы у одного из выбранных персонажей">Из листов</button><button type="button" class="pw-link" data-do="reset">Из прогноза</button><button type="button" class="pw-link" data-do="clear">Снять галочки</button></div>
     </div>
@@ -62,9 +62,14 @@
     </div>
     <p class="pw-hint">Отмеченные эффекты включатся, остальные погодные эффекты отключатся.</p>
   </div>
+  <div class="pw-footer pw-here">
+    <div><b><i class="fas fa-map"></i> Только на этой сцене</b><span data-scene-state></span></div>
+    <button type="button" data-do="scene-apply" title="Применить выбранные анимации только на открытой карте"><i class="fas fa-cloud-showers-heavy"></i> Применить</button>
+    <button type="button" data-do="scene-toggle" title="Приостановить или вернуть анимации только на этой карте"></button>
+  </div>
   <div class="pw-footer">
     <div><b><i class="fas fa-globe"></i> Анимации на всех картах</b><span data-state></span></div>
-    <button type="button" data-do="broadcast" title="Показать отмеченные явления и облачность из прогноза"><i class="fas fa-cloud-showers-heavy"></i> Применить</button>
+    <button type="button" data-do="broadcast" title="Применить выбранные анимации на всех картах и сбросить отдельные настройки сцен"><i class="fas fa-cloud-showers-heavy"></i> Применить</button>
     <button type="button" data-do="toggle"></button>
   </div>
 </div>

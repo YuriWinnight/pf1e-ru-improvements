@@ -89,7 +89,10 @@
 .pw-panel .pw-footer { flex: none; background: #e0eae4; padding: 10px 28px 10px 16px; border-top: 1px solid var(--pw-line); }
 .pw-footer div { flex: 1; min-width: 0; }
 .pw-footer span { font-size: 12px; margin-top: 3px; display:block; overflow-wrap: anywhere; }
-.pw-footer button { font-size: 13px; }
+.pw-footer button { font-size: 13px; min-width: 115px; }
+.pw-panel .pw-here { background: #edf2eb; }
+.pw-footer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pw-panel .pw-footer { padding-block: 7px; }
 @container (max-width: 576px) {
   .pw-panel :is(.pw-values,.pw-options,.pw-groups) { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .pw-climates button { flex-direction: column; height:auto; gap: 4px; font-size: 13px; }
