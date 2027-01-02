@@ -789,6 +789,8 @@ const RU_OVERRIDES = {
   "PF1AS.Level7": "7 круг",
   "PF1AS.Level8": "8 круг",
   "PF1AS.Level9": "9 круг",
+  "PF1.AddSkill": "Добавить навык",
+  "PF1AS.Skill.AddSkill": "Добавить навык",
   "PF1AS.Skill.AlwaysShow": "ВП",
   "PF1AS.Skill.AlwaysShowTooltip": "Всегда показывать на вкладке «Сводка»",
   "PF1AS.Config.Reset": "Сбросить настройки листа",

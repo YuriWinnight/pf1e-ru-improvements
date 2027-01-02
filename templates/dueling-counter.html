@@ -1,0 +1,47 @@
+<div class="dc-panel">
+  <div class="dc-scroll">
+    <div class="dc-title"><h2><i class="fas fa-wand-sparkles"></i> Заклинание противника</h2>
+      <button type="button" data-do="help"><i class="fas fa-book-open"></i> Памятка</button>
+    </div>
+    <div class="dc-target">
+      <img alt="" data-out="image" src="icons/svg/book.svg">
+      <div>
+        <label>Последние заклинания из чата<select name="recent"></select></label>
+        <input name="name" aria-label="Название заклинания" placeholder="Название заклинания">
+      </div>
+    </div>
+    <div class="dc-grid">
+      <label>Школа<select name="school"></select></label>
+      <label>Круг<input type="number" name="level" min="0"></label>
+      <label title="Уровень заклинателя">УЗ врага<input type="number" name="enemy" min="1"></label>
+      <label title="Устойчивость к магии">УкМ<select name="sr"><option value="">Уточнить</option><option value="yes">Да</option><option value="no">Нет</option></select></label>
+    </div>
+    <div class="dc-status" data-out="status" role="status"></div>
+    <div class="dc-title"><h2><i class="fas fa-book-open"></i> Ваша книга</h2><span data-out="skill"></span></div>
+    <div class="dc-tools"><input type="search" name="search" placeholder="Поиск по названию или школе" aria-label="Поиск заклинания"><select name="book" aria-label="Книга"></select></div>
+    <div class="dc-spells" data-out="spells"></div>
+    <div class="dc-grid dc-cost">
+      <label><span data-out="cost">Расход</span><select name="slot"></select></label>
+      <label>Ваш УЗ<input type="number" name="cl" min="1"></label>
+      <label>Бонус УЗ<input type="number" name="bonus" value="0"></label>
+      <label>К Колдовству<input type="number" name="skillExtra" value="0"></label>
+    </div>
+    <div class="dc-benefits">
+      <div data-out="added"></div>
+      <label data-out="mastery" hidden><input type="checkbox" name="mastery" checked> Мастерство · проверить Колдовство со штрафом −20</label>
+      <details data-out="features"><summary>Особенности и бонусы листа</summary><div data-out="sources"></div></details>
+    </div>
+  </div>
+  <footer>
+    <div class="dc-preview" data-out="preview"></div>
+    <div class="dc-heroes" data-out="heroes" hidden>
+      <label><input type="checkbox" name="heroSkill"> Опознание +8</label>
+      <span data-out="balance"></span>
+      <label><input type="checkbox" name="heroCl"> Противодействие +8</label>
+    </div>
+    <div class="dc-actions">
+      <button type="button" data-do="identify"><i class="fas fa-magnifying-glass"></i> Распознать <span data-out="idDC"></span></button>
+      <button type="button" data-do="counter"><i class="fas fa-shield-halved"></i> Противодействовать</button>
+    </div>
+  </footer>
+</div>

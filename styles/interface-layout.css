@@ -1,0 +1,525 @@
+body.pf1ru-rounded .window-app {
+  border-radius: 14px !important;
+}
+body.pf1ru-rounded .window-app > .window-header {
+  border-radius: 13px 13px 0 0 !important;
+}
+body.pf1ru-rounded .window-app > .window-content {
+  border-radius: 0 0 13px 13px !important;
+}
+body.pf1ru-square .window-app,
+body.pf1ru-square .window-app > :is(.window-header,.window-content) {
+  border-radius: 0 !important;
+}
+body.pf1ru-rounded .window-app:not(.minimized) > .window-resizable-handle {
+  right: 12px !important;
+  bottom: 10px !important;
+}
+body.pf1ru-square .window-app:not(.minimized) > .window-resizable-handle {
+  right: 0 !important;
+  bottom: 0 !important;
+}
+body:is(.pf1ru-rounded,.pf1ru-square) .window-app[data-resize-side=left] > .window-resizable-handle {
+  right: auto !important;
+  left: 10px !important;
+}
+/* Reserve a non-scrolling strip in the window, outside all form controls.
+   A transparent border keeps the sheet texture even on scrollable content. */
+body.pf1ru-grip .window-app:not(.minimized):has(> .window-resizable-handle) > .window-content {
+  box-sizing: border-box;
+  border-bottom: 26px solid transparent !important;
+  background-clip: border-box !important;
+}
+body.pf1ru-grip .window-app:not(.minimized) > .window-resizable-handle {
+  box-sizing: border-box;
+  bottom: 2px !important;
+  right: 6px !important;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  border-radius: 6px !important;
+  border: 1px solid #756e60 !important;
+  background: #e7e2d6 !important;
+  color: #302c25 !important;
+  box-shadow: inset 0 0 0 1px #ffffff20;
+  z-index: 3;
+}
+body.pf1ru-grip .window-app > .window-resizable-handle:hover {
+  background: #fff3cc !important;
+  color: #241e19 !important;
+}
+/* Item Piles uses a Svelte frame with its own icon metrics. Anchor the
+   strokes to the handle itself, independent of the icon font and line box. */
+body.pf1ru-grip .window-app > .window-resizable-handle i { display: none !important; }
+body.pf1ru-grip .window-app > .window-resizable-handle::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.5 9.5L9.5 1.5M5.5 10.5L10.5 5.5' stroke='black' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+body.pf1ru-grip .window-app[data-resize-side=left] > .window-resizable-handle::before {
+  transform: scaleX(-1);
+}
+body.pf1ru-native-grip .window-app:not(.minimized) > .window-resizable-handle {
+  display: grid;
+  place-items: center;
+  width: 20px !important;
+  height: 20px !important;
+  padding: 2px !important;
+  background: #444 !important;
+  color: #eee;
+  border: 1px solid #222 !important;
+  border-radius: 4px 0 0 0 !important;
+  z-index: 3;
+}
+body.pf1ru-native-grip .window-app > .window-resizable-handle i.fas {
+  transform: rotate(45deg) !important;
+}
+body.pf1ru-native-grip .window-app[data-resize-side=left] > .window-resizable-handle i.fas {
+  transform: rotate(-45deg) !important;
+}
+body.pf1ru-native-grip .window-app > .window-resizable-handle i.fa-arrows-alt-h::before {
+  content: "\f337" !important;
+  display: inline !important;
+  background: none !important;
+}
+.window-app.pf1ru-pack > .window-resizable-handle { cursor: ns-resize !important; }
+
+body.pf1ru-native-grip .window-app.pf1ru-pack .directory-list { padding-bottom: 24px; }
+#controls:is(.pf1ru-placed,.pf1ru-dragging) { overflow: visible; }
+#controls.pf1ru-moving .control-tools > li { cursor: grab; touch-action: none; user-select: none; }
+#controls.pf1ru-dragging .control-tools > li { cursor: grabbing; }
+#controls.pf1ru-dragging { z-index: 2; }
+#players:has(.pf1ru-player-toggle) { position: relative; }
+#players:not(.pf1ru-collapsed) > h3 { padding-right: 28px; }
+#players .pf1ru-player-toggle {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 26px;
+  height: 25px;
+  line-height: 1;
+  background: transparent;
+  color: #eee;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+#players .pf1ru-player-toggle i { margin: 0; }
+#players .pf1ru-player-toggle:hover { color: #ffda84; }
+#players.pf1ru-collapsed { width: 36px; border-radius: 6px; margin-right: calc(var(--players-width) - 31px); }
+#players.pf1ru-collapsed > :not(.pf1ru-player-toggle) { display: none !important; }
+#players.pf1ru-collapsed .pf1ru-player-toggle { position: static; width: 34px; height: 34px; }
+/* Keep the actual Details tab in PF1's navigation for keyboard shortcuts
+   and tab state. The visible bookmark sits outside the clipping form. */
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-text-tabs[data-group=primary] {
+  justify-content: space-evenly;
+  align-items: center;
+  column-gap: 5px;
+  container-type: inline-size;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-text-tabs[data-group=primary] > .item {
+  flex: 0 1 auto;
+  margin-inline: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-sans-condensed, "Signika", Arial, sans-serif);
+  font-size: clamp(12px, 2.12cqi, 20px);
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-text-tabs[data-group=primary] > .item[data-tab=details],
+body .window-app.sheet.actor.minimized > .pf1ru-bookmark { display: none; }
+body .window-app.sheet.actor:not(.minimized):has(> .pf1ru-bookmark) { overflow: visible; }
+body .window-app.sheet.actor > button.pf1ru-bookmark {
+  --ribbon: #374e5f;
+  position: absolute;
+  right: 100%;
+  transform: translateY(-50%);
+  display: block;
+  width: 36px;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  background: linear-gradient(90deg, transparent 78%, #0004), linear-gradient(#ffffff25, transparent 40%, #0002), var(--ribbon);
+  color: #fff3d4;
+  clip-path: polygon(0 0,100% 0,100% 100%,0 100%,7px 50%);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px #35170980, inset 0 0 0 2px #e9c184;
+  cursor: pointer;
+  transition: width 150ms ease-out;
+}
+body .window-app.sheet.actor > button.pf1ru-bookmark.pf1ru-bookmark-right {
+  right: auto;
+  left: 100%;
+  transform: translateY(-50%) scaleX(-1);
+}
+body .window-app.sheet.actor:has(nav.pf1ru-text-tabs > [data-tab=details].active) > button.pf1ru-bookmark {
+  --ribbon: #922f26;
+}
+body .window-app.sheet.actor > button.pf1ru-bookmark:is(:hover,:focus-visible) {
+  width: 44px;
+  filter: brightness(1.16);
+}
+body .window-app.sheet.actor > button.pf1ru-bookmark::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto auto 13px;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--pf1ru-art) no-repeat center / contain;
+  mask: var(--pf1ru-art) no-repeat center / contain;
+}
+/* Index tab: the inner edge stays tucked behind the frame as the tab slides. */
+body[data-pf1ru-bookmark="insert"] .window-app.sheet.actor > button.pf1ru-bookmark {
+  height: 40px;
+  clip-path: none;
+  border-radius: 12px 0 0 5px;
+  background: var(--pf1ru-sheet-paper, #dedbd1 url("../../../ui/parchment.jpg") center);
+  background-blend-mode: var(--pf1ru-paper-blend, normal);
+  color: #382f29;
+  filter: none;
+  box-shadow: inset -4px 0 5px -2px #0005, inset 0 0 0 1px #493b2859, -2px 2px 5px #0005;
+}
+body[data-pf1ru-bookmark="insert"][data-pf1ru-sheet="original"] .window-app.sheet.actor.pf1e-pg-alt-sheet > button.pf1ru-bookmark {
+  background: #eee4d0 url("../../pf1e-pg-alt-sheet/assets/v0.3.0/sheet/background.webp") center / cover;
+}
+body[data-pf1ru-bookmark="insert"]:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"]) .window-app.sheet.actor > button.pf1ru-bookmark {
+  background-size: 820px auto;
+  background-position: 12% 20%;
+}
+body[data-pf1ru-bookmark="insert"][data-pf1ru-sheet="dark"] .window-app.sheet.actor > button.pf1ru-bookmark {
+  --pf1ru-insert-line: #e6bc7e;
+  color: #f0eee7;
+  box-shadow: inset -4px 0 5px -2px #0009, inset 0 0 0 1px #e6deca66, -2px 2px 5px #0006;
+}
+body[data-pf1ru-bookmark="insert"] .window-app.sheet.actor > button.pf1ru-bookmark::before {
+  inset: 12px auto auto 9px;
+}
+body[data-pf1ru-bookmark="insert"] .window-app.sheet.actor:has(nav.pf1ru-text-tabs > [data-tab=details].active) > button.pf1ru-bookmark::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  bottom: 6px;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--pf1ru-insert-line, #864638);
+}
+/* Party Folder header texture and accent palette. */
+.pf1ru-illustrated {
+  --pf1ru-accent: #2f9d50;
+  --pf1ru-disc: #dedbd1 url("../../../ui/parchment.jpg") center / 512px 512px;
+  --pf1ru-disc-edge: #c8b188;
+  --pf1ru-disc-ink: #412e26;
+  --pf1ru-disc-hover: #821f1e;
+  --pf1ru-disc-selected: radial-gradient(circle at 50% 30%, #88392c, #47100e);
+}
+body[data-pf1ru-sheet="light"] .pf1ru-illustrated {
+  --pf1ru-disc-edge: #c4b8aa;
+  --pf1ru-disc-ink: #352f2a;
+  --pf1ru-disc-selected: radial-gradient(circle at 50% 30%, #47627b, #152e45);
+}
+body[data-pf1ru-sheet="dark"] .pf1ru-illustrated {
+  --pf1ru-disc-edge: #a4a8a6;
+  --pf1ru-disc-ink: #f0eee7;
+  --pf1ru-disc-hover: #ffda84;
+  --pf1ru-disc-selected: radial-gradient(circle at 50% 30%, #815521, #3e250e);
+}
+.pf1ru-illustrated[data-pf1ru-accent="red"] { --pf1ru-accent: #a3294e; }
+.pf1ru-illustrated[data-pf1ru-accent="blue"] { --pf1ru-accent: #347fba; }
+.pf1ru-illustrated[data-pf1ru-accent="brown"] { --pf1ru-accent: #8b5a3c; }
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-evenly;
+  height: auto;
+  min-height: 0;
+  padding: 4px 6px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--pf1ru-accent);
+  border: 1px solid #34261999;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px #ffefbf52, inset 0 0 8px #0005;
+  gap: 2px;
+  container-type: inline-size;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item {
+  display: block;
+  flex: 0 1 7.4cqi;
+  width: 7.4cqi;
+  min-width: 0;
+  max-width: 36px;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pf1ru-disc-edge);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: var(--pf1ru-sheet-paper, var(--pf1ru-disc));
+  background-blend-mode: var(--pf1ru-paper-blend, normal);
+  box-shadow: inset 0 0 0 1px #725c415c, 0 1px 3px #160f08ae;
+  position: relative;
+  --pf1ru-ink: var(--pf1ru-disc-ink);
+  font-size: 0;
+  overflow: hidden;
+  color: transparent;
+  text-shadow: none;
+  transition: filter .12s, border-color .12s;
+}
+/* Sample the sheet paper across the row instead of fitting the entire
+   texture, including its darker outer edges, into every button. */
+body:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"]) .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item:not(.active) {
+  background-size: 103cqi auto;
+  background-position: var(--pf1ru-paper-x, 50%) 20%;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item::before {
+  content: "";
+  position: absolute;
+  inset: 15%;
+  background: var(--pf1ru-ink);
+  -webkit-mask: var(--pf1ru-art) no-repeat center / contain;
+  mask: var(--pf1ru-art) no-repeat center / contain;
+  pointer-events: none;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item:hover {
+  --pf1ru-ink: var(--pf1ru-disc-hover);
+  border-color: #fff3cc;
+  box-shadow: 0 0 5px #fff3cc8c;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item.active {
+  --pf1ru-ink: #fff3d4;
+  background: var(--pf1ru-disc-selected);
+  border-color: #ffe5a7;
+  box-shadow: inset 0 0 0 1px #cda059, 0 0 0 1px #382018, 0 1px 5px #2010059e;
+}
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary] > .item:is([data-tab="attacks"],[data-tab="spellbook"])::before {
+  inset: 12%;
+}
+
+body .window-app.sheet.actor nav.tabs.sheet-navigation.pf1ru-illustrated[data-group=primary]::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: url("../assets/tabs/header-bw.webp") no-repeat center/cover,
+              url("../assets/tabs/background.webp") no-repeat center/cover;
+  background-blend-mode: multiply;
+  mix-blend-mode: multiply;
+  filter: blur(1.7px) contrast(2.55) brightness(1.52);
+  opacity: .83;
+}
+
+/* The manager keeps its natural opening height until the first manual resize. */
+#animated-water-manager.pf1ru-water-sized .pf1e-aw-manager { flex: 1 1 auto; min-height: 0; }
+#animated-water-manager.pf1ru-water-sized .pf1e-aw-manager > :not(.pf1e-aw-area-list) { flex-shrink: 0; }
+#animated-water-manager.pf1ru-water-sized .pf1e-aw-area-list {
+  flex: 1 1 auto;
+  min-height: 68px;
+  max-height: none;
+}
+#animated-water-manager.pf1ru-water-sized .pf1e-aw-area-list li { flex-shrink: 0; }
+#animated-water-manager.pf1ru-water-sized .pf1e-aw-empty { flex: 1 0 auto; justify-content: center; }
+
+.window-app.roll-table-config.pf1ru-table:not(.minimized) {
+  min-width: min(590px, 96vw);
+  min-height: min(435px, 92vh);
+  max-height: calc(100vh - 6px);
+}
+.pf1ru-table > .window-content { min-height: 0; overflow: auto; }
+.pf1ru-table > .window-content > form,
+.pf1ru-table .results, .pf1ru-table table.table-results {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.pf1ru-table > .window-content > form { min-width: 550px; }
+.pf1ru-table > .window-content > form > :not(.results),
+.pf1ru-table table.table-results > thead { flex: none; }
+.pf1ru-table .results { min-height: 94px; }
+.pf1ru-table table.table-results > tbody {
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.pf1ru-table table.table-results > thead { display: block; padding-right: 8px; }
+.pf1ru-table table.table-results .result-details { min-width: 0; }
+.pf1ru-table .form-group.stacked .editor { height: clamp(60px, 14vh, 135px); }
+body.pf1ru-native-grip .pf1ru-table .sheet-footer { padding-right: 30px; }
+
+/* Share the theme surface with both the window content and the external tab. */
+body[data-pf1ru-sheet="beige"] .window-app.sheet.actor {
+  --pf1ru-sheet-paper: #dedbd1 url("../../../ui/parchment.jpg") repeat local top left / 512px 512px;
+}
+body[data-pf1ru-sheet="light"] .window-app.sheet.actor {
+  --pf1ru-sheet-paper: #edece7 url("../assets/tabs/background.webp") no-repeat local top/cover;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor {
+  --pf1ru-sheet-paper: linear-gradient(#080908e0,#080908e0), url("../assets/tabs/background.webp") no-repeat local top/cover;
+  --pf1ru-paper-blend: multiply;
+}
+body:is([data-pf1ru-sheet="beige"],[data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"]) .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content {
+  background: var(--pf1ru-sheet-paper);
+  background-blend-mode: var(--pf1ru-paper-blend, normal);
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content {
+  --color-text-dark-primary: #e2dfd7;
+  --color-text-dark-secondary: #cbc6ba;
+  --color-text-dark-1: #ece9e1;
+  --color-text-dark-2: #dad7cf;
+  --color-text-dark-3: #c8c4ba;
+  --color-text-dark-4: #b6b2a8;
+  --color-text-dark-5: #aba89e;
+  --color-text-dark-6: #a7a399;
+  --color-border-light-primary: #79756c;
+  --color-border-light-secondary: #5e5b54;
+  --pf1-color-text-hover: #ffba94;
+  --pg-ink: #e1ded6;
+  --pg-muted: #bbb6a9;
+  --pg-line: #d0ccc247;
+  --pg-paper: #252523;
+  --pg-paper-light: #343431;
+  color-scheme: dark;
+  color: #d8d6ce;
+}
+body:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"]) .window-app.sheet.actor:is(.pf1,.pf1alt):not(.pf1e-pg-alt-sheet) > .window-content
+  :is(.sheet-header,.sheet-navigation:not(.pf1ru-illustrated)),
+body:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"],[data-pf1ru-sheet="beige"]) .window-app.sheet.actor.pf1e-pg-alt-sheet > .window-content
+  :is(.ability-scores-simple,.attribute,.inventory-group,.details-skills-list,.skill-rank,.combat-header) {
+  background: #ffffff10;
+}
+body:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"],[data-pf1ru-sheet="beige"]) .window-app.sheet.actor .pf1e-pg-alt-sheet-layout { background: transparent; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor .pf1e-pg-alt-sheet-layout {
+  color: inherit;
+  --pg-ink: inherit;
+  --pg-muted: inherit;
+  --pg-line: inherit;
+  --pg-paper: inherit;
+  --pg-paper-light: inherit;
+}
+body:is([data-pf1ru-sheet="light"],[data-pf1ru-sheet="dark"],[data-pf1ru-sheet="beige"]) .window-app.sheet.actor .pf1e-pg-alt-sheet-layout::before { opacity: 0; }
+
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(h1,h2,h3,h4,label,.item-name,.item-name-ne,.attribute-value,.ability-name,.ability-score,.ability-mod-text,.ability-box-name,.skill-name,.skill-passive,.filter-title,.class-level-box,.item-recharge,.spell-action,.spell-uses,.experience,a.checkbox,.skill-mod,.attribute-name,.item-detail,.traits,.tag,.tabs:not(.pf1ru-illustrated) .item) {
+  color: #e1ded6;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(input:not([type=checkbox],[type=radio]),select,textarea,button,option,.inline-roll,.content-link) {
+  background: #30302d;
+  border-color: #77736a;
+  color: #eeeae0;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(input,textarea)::placeholder { color: #b1aca1; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-list-header,.item-list .item-header,.inventory-header,.table-header,.tag,.skill-rank,.attribute-header) {
+  background: #34332f;
+  color: #e8e4da;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.rollable,.item-controls a,.item-name a,.header-details h1 input,.traits i,.item .item-name h4) {
+  color: #9dcbd1 !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.rollable,.item-controls a,.item-name a):hover { color: #ffcf93 !important; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-controls a.disabled,.notes,.hint,.inactive,.item-list .item.disabled .item-name,.ability-damages span,.skill-name.untrained,.placeholder) {
+  color: #aaa69d !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.ability-damaged,.negative) { color: #f4928a !important; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content .sheet-navigation:not(.pf1ru-illustrated) .item.active { color: #ffe3b0; border-color: #d7b56d; }
+body.pf1ru-grip[data-pf1ru-sheet="dark"] .window-app.sheet.actor > .window-resizable-handle {
+  background: #292b2d !important;
+  color: #f3efe3 !important;
+  border-color: #c0b9a7 !important;
+}
+
+/* PF1 Alt renders editable hit points and charges as spans. Nested item
+   lists must not accumulate the light theme's translucent white layers. */
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.sheet-header .summary li, .attribute-footer, .item-uses, .item-detail .sep, .attribute-value .sep, .skill-mod-total span, .skill-master-mod-total span) {
+  color: #e3e1da;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.ability-scores-simple,ul.attributes li.attribute,.ability-scores .ability,.details-attack-simple,.details-skills-list,.inventory-group,.combat-header,.skill-rank) {
+  background: #292a29;
+  border-color: #656661;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-list,.skills-list,.spellbook-group) {
+  background: #222423;
+  border-color: #575955;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-list,.skills-list) > :is(.item,.skill,.sub-skill,.fake-item) {
+  background: #242625 !important;
+  border-color: #484944 !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-list,.skills-list) > :is(.item,.skill,.sub-skill,.fake-item):nth-child(odd) {
+  background: #303230 !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-list,.skills-list) > :is(.item,.skill,.sub-skill):hover {
+  background: #383f40 !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content .text-box {
+  color: #faf8f2 !important;
+  background-color: #171917 !important;
+  border-color: #797a72 !important;
+}
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content .text-box:hover { border-color: #e6bc7e !important; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content .image-d20 { filter: invert(92%); }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-detail,.inventory-header,.item-controls) .icon { background-color: #d8d7ce; }
+body[data-pf1ru-sheet="dark"] .window-app.sheet.actor:is(.pf1,.pf1alt,.pf1e-pg-alt-sheet) > .window-content :is(.item-control,.item-action,.item-uses .sep) { color: #e0dfd7; }
+
+
+/* Native Foundry settings, with simple section headings and aligned fields. */
+#client-settings .pf1ru-setting-section {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 20px 0 9px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #73655588;
+  font: 600 17px/1.3 var(--font-sans-condensed, "Signika", sans-serif);
+  color: #36322a;
+}
+#client-settings .pf1ru-setting-section:first-of-type { margin-top: 12px; }
+#client-settings .pf1ru-setting-section[hidden] { display: none; }
+#client-settings .pf1ru-setting-section i {
+  width: 18px;
+  font-size: 14px;
+  text-align: center;
+  color: #30595a;
+}
+#client-settings .category[data-category="pf1e-ru-improvements"] > .form-group[data-setting-id] {
+  margin: 0 0 10px;
+  align-items: center;
+}
+#client-settings .category[data-category="pf1e-ru-improvements"] > .form-group > label {
+  flex: 0 0 46%;
+  padding-right: 12px;
+}
+#client-settings .category[data-category="pf1e-ru-improvements"] > .form-group > .form-fields {
+  flex: 1 1 0;
+  min-width: 0;
+}
+#client-settings .category[data-category="pf1e-ru-improvements"] > .form-group > .notes {
+  flex: 0 0 100%;
+  margin: 3px 0 0;
+  line-height: 1.3;
+}
+#client-settings .form-group > .pf1ru-reset-controls { flex: 0 0 100%; margin: 5px 0 0; }
+
+/* PF1 uses an in-sheet fixed tooltip. Both resize grips are at layer 3. */
+body .window-app.sheet.actor .tooltip .tooltipcontent {
+  z-index: 8 !important;
+  pointer-events: none;
+}

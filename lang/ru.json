@@ -68,6 +68,7 @@
     "Level8": "8 круг",
     "Level9": "9 круг",
     "Skill": {
+      "AddSkill": "Добавить навык",
       "AlwaysShow": "ВП",
       "AlwaysShowTooltip": "Всегда показывать на вкладке «Сводка»"
     },
@@ -79,6 +80,7 @@
     "VisionLowLightMultiplier": "Множитель сумеречного зрения"
   },
   "PF1": {
+    "AddSkill": "Добавить навык",
     "ACNormal": "КБ",
     "ACTouch": "Касание",
     "DistTouch": "Касание",
@@ -370,6 +372,7 @@
   "PF1.SpellBookSecondary": "Вторичное",
   "PF1.SpellBookTertiary": "Третичное",
   "PF1.SpellBookSpelllike": "Псевдозаклинания",
+  "PF1.AddSkill": "Добавить навык",
   "PF1.Defense": "Защита",
   "PF1.TooltipConfigName": "Настройка всплывающей подсказки токена",
   "PF1.Save": "Сохранить",
